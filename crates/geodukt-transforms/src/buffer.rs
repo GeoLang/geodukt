@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use geodukt_core::feature::{Feature, FeatureCollection};
-use geodukt_core::geometry::{Coord, FeatureGeometry, envelope, map_coords};
+use geodukt_core::geometry::{Coord, FeatureGeometry, envelope, try_map_coords};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
 use projicio_core::Transform;
 use topoi_core::buffer_geometry;
@@ -59,25 +59,27 @@ fn buffer_collection(
     let features = input
         .features
         .iter()
-        .map(|f| {
-            let local = map_coords(&f.geometry, &|c| project(&to_local, c));
+        .map(|f| -> Result<Feature, PipelineError> {
+            let local = try_map_coords(&f.geometry, &|c| project(&to_local, c))?;
             let buffered = buffer_geometry(&local, distance, segments);
-            let geometry = map_coords(&FeatureGeometry::MultiPolygon(buffered), &|c| {
+            let geometry = try_map_coords(&FeatureGeometry::MultiPolygon(buffered), &|c| {
                 project(&to_crs, c)
-            });
-            Feature {
+            })?;
+            Ok(Feature {
                 geometry,
                 properties: f.properties.clone(),
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(FeatureCollection::new(features, input.crs.clone()))
 }
 
-fn project(transform: &Transform, c: Coord) -> Coord {
-    let (x, y) = transform.convert(c.x, c.y).unwrap_or((c.x, c.y));
-    Coord::new(x, y)
+fn project(transform: &Transform, c: Coord) -> Result<Coord, PipelineError> {
+    let (x, y) = transform
+        .convert(c.x, c.y)
+        .map_err(|e| transform_err(format!("failed to project ({}, {}): {e}", c.x, c.y)))?;
+    Ok(Coord::new(x, y))
 }
 
 /// Center of the collection expressed in lon/lat, used to anchor the local plane.
@@ -102,7 +104,7 @@ fn collection_center_lonlat(
 
     let to_geo = make_proj(crs, "EPSG:4326")?;
     to_geo
-        .convert(center.0, center.1)
+        .convert_allowing_ballpark(center.0, center.1)
         .map_err(|e| transform_err(format!("failed to locate centroid in lon/lat: {e}")))
 }
 
@@ -317,6 +319,22 @@ mod tests {
             )
             .unwrap_err();
         assert!(err.to_string().contains("distance"), "{err}");
+    }
+
+    // no NAD27 operation covers Paris, `echo 48.85 2.35 | cs2cs EPSG:4267 EPSG:4326` prints the ballpark 48.85 2.35
+    #[test]
+    fn test_buffer_outside_every_operation_area_fails() {
+        let input = FeatureCollection::new(
+            vec![Feature {
+                geometry: FeatureGeometry::Point(Point::new(2.35, 48.85)),
+                properties: HashMap::new(),
+            }],
+            Some("EPSG:4267".into()),
+        );
+        let err = BufferTransform.apply(&input, &params(100.0)).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("(2.35, 48.85)"), "{message}");
+        assert!(message.contains("no coordinate operation"), "{message}");
     }
 
     #[test]

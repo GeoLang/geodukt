@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use geodukt_core::feature::{Feature, FeatureCollection};
-use geodukt_core::geometry::{Coord, FeatureGeometry, map_coords};
+use geodukt_core::geometry::{Coord, FeatureGeometry, try_map_coords};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
 use projicio_core::Transform;
 
@@ -29,14 +29,16 @@ impl TransformOp for ReprojectTransform {
             message: format!("failed to create projection: {e}"),
         })?;
 
-        let features: Vec<Feature> = input
+        let features = input
             .features
             .iter()
-            .map(|f| Feature {
-                geometry: reproject_geometry(&f.geometry, &transform),
-                properties: f.properties.clone(),
+            .map(|f| -> Result<Feature, PipelineError> {
+                Ok(Feature {
+                    geometry: reproject_geometry(&f.geometry, &transform)?,
+                    properties: f.properties.clone(),
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
 
         Ok(FeatureCollection::new(features, Some(to_crs.to_string())))
     }
@@ -46,10 +48,18 @@ impl TransformOp for ReprojectTransform {
     }
 }
 
-fn reproject_geometry(geom: &FeatureGeometry, transform: &Transform) -> FeatureGeometry {
-    map_coords(geom, &|c: Coord| {
-        let (x, y) = transform.convert(c.x, c.y).unwrap_or((c.x, c.y));
-        Coord::new(x, y)
+fn reproject_geometry(
+    geom: &FeatureGeometry,
+    transform: &Transform,
+) -> Result<FeatureGeometry, PipelineError> {
+    try_map_coords(geom, &|c: Coord| {
+        transform
+            .convert(c.x, c.y)
+            .map(|(x, y)| Coord::new(x, y))
+            .map_err(|e| PipelineError::Transform {
+                name: "reproject".into(),
+                message: format!("failed to reproject ({}, {}): {e}", c.x, c.y),
+            })
     })
 }
 
@@ -78,5 +88,21 @@ mod tests {
             assert!(p.0.x.abs() < 1.0);
             assert!(p.0.y.abs() < 1.0);
         }
+    }
+
+    // no NAD27 operation covers Paris, `echo 48.85 2.35 | cs2cs EPSG:4267 EPSG:4326` prints the ballpark 48.85 2.35
+    #[test]
+    fn test_reproject_outside_every_operation_area_fails() {
+        let features = vec![Feature {
+            geometry: FeatureGeometry::Point(Point::new(2.35, 48.85)),
+            properties: HashMap::new(),
+        }];
+        let fc = FeatureCollection::new(features, Some("EPSG:4267".into()));
+        let params = HashMap::from([("to_crs".into(), toml::Value::String("EPSG:4326".into()))]);
+
+        let err = ReprojectTransform.apply(&fc, &params).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("(2.35, 48.85)"), "{message}");
+        assert!(message.contains("no coordinate operation"), "{message}");
     }
 }

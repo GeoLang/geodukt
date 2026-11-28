@@ -19,51 +19,78 @@ pub fn type_name(geom: &FeatureGeometry) -> &'static str {
 }
 
 /// Rebuild a geometry with every coordinate passed through `f`, keeping the variant.
-pub fn map_coords<F>(geom: &FeatureGeometry, f: &F) -> FeatureGeometry
+pub fn try_map_coords<F, E>(geom: &FeatureGeometry, f: &F) -> Result<FeatureGeometry, E>
 where
-    F: Fn(Coord) -> Coord,
+    F: Fn(Coord) -> Result<Coord, E>,
 {
-    match geom {
-        FeatureGeometry::Point(p) => FeatureGeometry::Point(Point(f(p.0))),
-        FeatureGeometry::LineString(ls) => FeatureGeometry::LineString(map_line(ls, f)),
-        FeatureGeometry::Polygon(poly) => FeatureGeometry::Polygon(map_polygon(poly, f)),
+    Ok(match geom {
+        FeatureGeometry::Point(p) => FeatureGeometry::Point(Point(f(p.0)?)),
+        FeatureGeometry::LineString(ls) => FeatureGeometry::LineString(map_line(ls, f)?),
+        FeatureGeometry::Polygon(poly) => FeatureGeometry::Polygon(map_polygon(poly, f)?),
         FeatureGeometry::MultiPoint(mp) => FeatureGeometry::MultiPoint(MultiPoint::new(
-            mp.points().iter().map(|p| Point(f(p.0))).collect(),
+            mp.points()
+                .iter()
+                .map(|p| f(p.0).map(Point))
+                .collect::<Result<_, E>>()?,
         )),
-        FeatureGeometry::MultiLineString(mls) => FeatureGeometry::MultiLineString(
-            MultiLineString::new(mls.linestrings().iter().map(|ls| map_line(ls, f)).collect()),
-        ),
-        FeatureGeometry::MultiPolygon(mp) => FeatureGeometry::MultiPolygon(MultiPolygon::new(
-            mp.polygons().iter().map(|p| map_polygon(p, f)).collect(),
-        )),
-        FeatureGeometry::GeometryCollection(members) => {
-            FeatureGeometry::GeometryCollection(members.iter().map(|m| map_coords(m, f)).collect())
+        FeatureGeometry::MultiLineString(mls) => {
+            FeatureGeometry::MultiLineString(MultiLineString::new(
+                mls.linestrings()
+                    .iter()
+                    .map(|ls| map_line(ls, f))
+                    .collect::<Result<_, E>>()?,
+            ))
         }
-    }
+        FeatureGeometry::MultiPolygon(mp) => FeatureGeometry::MultiPolygon(MultiPolygon::new(
+            mp.polygons()
+                .iter()
+                .map(|p| map_polygon(p, f))
+                .collect::<Result<_, E>>()?,
+        )),
+        FeatureGeometry::GeometryCollection(members) => FeatureGeometry::GeometryCollection(
+            members
+                .iter()
+                .map(|m| try_map_coords(m, f))
+                .collect::<Result<_, E>>()?,
+        ),
+    })
 }
 
-fn map_line<F>(line: &LineString, f: &F) -> LineString
+fn map_line<F, E>(line: &LineString, f: &F) -> Result<LineString, E>
 where
-    F: Fn(Coord) -> Coord,
+    F: Fn(Coord) -> Result<Coord, E>,
 {
-    LineString::new(line.coords().iter().map(|c| f(*c)).collect())
+    Ok(LineString::new(
+        line.coords()
+            .iter()
+            .map(|c| f(*c))
+            .collect::<Result<_, E>>()?,
+    ))
 }
 
-fn map_ring<F>(ring: &Ring, f: &F) -> Ring
+fn map_ring<F, E>(ring: &Ring, f: &F) -> Result<Ring, E>
 where
-    F: Fn(Coord) -> Coord,
+    F: Fn(Coord) -> Result<Coord, E>,
 {
-    Ring::new(ring.coords().iter().map(|c| f(*c)).collect())
+    Ok(Ring::new(
+        ring.coords()
+            .iter()
+            .map(|c| f(*c))
+            .collect::<Result<_, E>>()?,
+    ))
 }
 
-fn map_polygon<F>(poly: &Polygon, f: &F) -> Polygon
+fn map_polygon<F, E>(poly: &Polygon, f: &F) -> Result<Polygon, E>
 where
-    F: Fn(Coord) -> Coord,
+    F: Fn(Coord) -> Result<Coord, E>,
 {
-    Polygon::new(
-        map_ring(poly.exterior(), f),
-        poly.interiors().iter().map(|r| map_ring(r, f)).collect(),
-    )
+    Ok(Polygon::new(
+        map_ring(poly.exterior(), f)?,
+        poly.interiors()
+            .iter()
+            .map(|r| map_ring(r, f))
+            .collect::<Result<_, E>>()?,
+    ))
 }
 
 /// Every coordinate of a geometry, in the order it is stored.
@@ -129,6 +156,7 @@ pub fn equals(a: &FeatureGeometry, b: &FeatureGeometry) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::convert::Infallible;
 
     fn polygon() -> FeatureGeometry {
         FeatureGeometry::Polygon(Polygon::new(
@@ -149,7 +177,10 @@ mod tests {
 
     #[test]
     fn test_map_coords_keeps_the_variant_and_holes() {
-        let moved = map_coords(&polygon(), &|c| Coord::new(c.x + 1.0, c.y));
+        let moved = try_map_coords(&polygon(), &|c| {
+            Ok::<_, Infallible>(Coord::new(c.x + 1.0, c.y))
+        })
+        .unwrap();
         match &moved {
             FeatureGeometry::Polygon(p) => {
                 assert_eq!(p.exterior().coords()[0], Coord::new(1.0, 0.0));
@@ -167,11 +198,26 @@ mod tests {
                 MultiPoint::new(vec![Point::new(2.0, 2.0)]),
             )]),
         ]);
-        let doubled = map_coords(&gc, &|c| Coord::new(c.x * 2.0, c.y * 2.0));
+        let doubled = try_map_coords(&gc, &|c| {
+            Ok::<_, Infallible>(Coord::new(c.x * 2.0, c.y * 2.0))
+        })
+        .unwrap();
         assert_eq!(
             coords(&doubled),
             vec![Coord::new(2.0, 2.0), Coord::new(4.0, 4.0)]
         );
+    }
+
+    #[test]
+    fn test_try_map_coords_returns_the_error_of_a_hole_coordinate() {
+        let result = try_map_coords(&polygon(), &|c| {
+            if c == Coord::new(2.0, 2.0) {
+                Err(c)
+            } else {
+                Ok(c)
+            }
+        });
+        assert_eq!(result.unwrap_err(), Coord::new(2.0, 2.0));
     }
 
     #[test]
