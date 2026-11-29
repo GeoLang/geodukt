@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use geodukt_core::feature::{Feature, FeatureCollection};
 use geodukt_core::geometry::{Coord, FeatureGeometry, try_map_coords};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
-use projicio_core::Transform;
+use projicio_core::{Coord3d, Transform};
 
 /// Reproject operation: transforms coordinates from one CRS to another.
 pub struct ReprojectTransform;
@@ -54,8 +54,8 @@ fn reproject_geometry(
 ) -> Result<FeatureGeometry, PipelineError> {
     try_map_coords(geom, &|c: Coord| {
         transform
-            .convert(c.x, c.y)
-            .map(|(x, y)| Coord::new(x, y))
+            .convert(Coord3d::new(c.x, c.y, 0.0))
+            .map(|converted| Coord::new(converted.x, converted.y))
             .map_err(|e| PipelineError::Transform {
                 name: "reproject".into(),
                 message: format!("failed to reproject ({}, {}): {e}", c.x, c.y),
@@ -90,9 +90,9 @@ mod tests {
         }
     }
 
-    // no NAD27 operation covers Paris, `echo 48.85 2.35 | cs2cs EPSG:4267 EPSG:4326` prints the ballpark 48.85 2.35
+    // no NAD27 operation covers Paris, `echo 48.85 2.35 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4267 EPSG:4326` prints 48.850000000000 2.350000000000
     #[test]
-    fn test_reproject_outside_every_operation_area_fails() {
+    fn test_reproject_outside_every_operation_area_answers_as_cs2cs() {
         let features = vec![Feature {
             geometry: FeatureGeometry::Point(Point::new(2.35, 48.85)),
             properties: HashMap::new(),
@@ -100,9 +100,30 @@ mod tests {
         let fc = FeatureCollection::new(features, Some("EPSG:4267".into()));
         let params = HashMap::from([("to_crs".into(), toml::Value::String("EPSG:4326".into()))]);
 
+        let result = ReprojectTransform.apply(&fc, &params).unwrap();
+        let FeatureGeometry::Point(p) = &result.features[0].geometry else {
+            panic!("expected a point, got {:?}", result.features[0].geometry);
+        };
+        assert!(
+            (p.0.x - 2.35).abs() < 1e-9 && (p.0.y - 48.85).abs() < 1e-9,
+            "{:?}",
+            p.0
+        );
+    }
+
+    // `echo 91 0 | cs2cs EPSG:4326 EPSG:3857` fails with "webmerc: Invalid latitude"
+    #[test]
+    fn test_reproject_latitude_past_the_pole_fails_naming_the_point() {
+        let features = vec![Feature {
+            geometry: FeatureGeometry::Point(Point::new(0.0, 91.0)),
+            properties: HashMap::new(),
+        }];
+        let fc = FeatureCollection::new(features, Some("EPSG:4326".into()));
+        let params = HashMap::from([("to_crs".into(), toml::Value::String("EPSG:3857".into()))]);
+
         let err = ReprojectTransform.apply(&fc, &params).unwrap_err();
         let message = err.to_string();
-        assert!(message.contains("(2.35, 48.85)"), "{message}");
-        assert!(message.contains("no coordinate operation"), "{message}");
+        assert!(message.contains("(0, 91)"), "{message}");
+        assert!(message.contains("out of range"), "{message}");
     }
 }

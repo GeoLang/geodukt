@@ -26,10 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - 2026-11-28: `reproject` and `buffer` fail with the coordinate and projicio's
-  reason when a point cannot be converted, such as a NAD27 point outside every
-  NAD27 to WGS 84 operation's area. They used to keep the input coordinate, so
-  `buffer` read lon/lat as metres and `reproject` wrote unconverted points
-  under the new CRS.
+  reason when a point cannot be converted, such as a latitude past 90 degrees.
+  They used to keep the input coordinate, so `buffer` read lon/lat as metres
+  and `reproject` wrote unconverted points under the new CRS.
 - 2026-11-27: the run history file uses `synchronous = NORMAL`. Under the
   default every commit synced the WAL to disk, and on a slow disk writers from
   several processes queued past the 5 s busy timeout and failed with "database
@@ -53,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-11-28: `reproject` and `buffer` convert points as PROJ's `proj_trans`
+  does, through projicio's 3D `convert` with a height of 0. A point outside
+  every operation's area of use gets PROJ's answer, so a NAD27 point in Paris
+  reprojects to WGS 84 unchanged where it used to fail.
 - 2026-11-27: shapefile and CSV sources read through geoplumb's
   `read_shapefile` and `read_csv`, and GeoPackage sinks write through
   geoplumb's `write_geopackage`. geodukt-io's own copies are deleted. A
