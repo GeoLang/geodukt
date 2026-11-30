@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-11-30: rusqlite moves from 0.40 to 0.43 in geodukt-io and geodukt-server,
+  with geoplumb locked at df4fcd2, which moves to 0.43 too, so the build links
+  one sqlite.
 - 2026-11-30: the shapefile sink builds the `.prj` from projicio's EPSG
   registry as single-line ESRI WKT1 with no trailing newline, the bytes
   ogr2ogr writes, where it used to write WKT1 with `AUTHORITY` from

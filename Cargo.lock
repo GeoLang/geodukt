@@ -433,7 +433,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "202b8bbfe2e572eb4db38b5ba78b0c5ae7ecfdf89e3d694c3ddf15cb77ffa8c9"
 dependencies = [
  "las",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -904,7 +904,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "toml",
  "topoi-core",
 ]
@@ -923,7 +923,7 @@ dependencies = [
  "serde_json",
  "shapefile 0.6.0",
  "tempfile",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "topoi-core",
 ]
 
@@ -959,7 +959,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "toml",
  "topoi-core",
 ]
@@ -967,7 +967,7 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#5bcc0a31df28875bdfd18aa65bfe0a5906e48439"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#df4fcd2865dcb3ff0573fb5143c7f7c8f4ffeb4e"
 dependencies = [
  "base64",
  "copc-core",
@@ -988,7 +988,7 @@ dependencies = [
  "shapefile 0.9.0",
  "smartcore",
  "terrano-core",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "tokio",
  "topoi-core",
  "zarrs",
@@ -1002,7 +1002,7 @@ dependencies = [
  "flate2",
  "image-webp",
  "ruzstd",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "weezl",
  "zune-jpeg",
 ]
@@ -1015,7 +1015,7 @@ dependencies = [
  "flate2",
  "image-webp",
  "ruzstd",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "turbojpeg",
  "weezl",
  "zune-jpeg",
@@ -1513,7 +1513,7 @@ dependencies = [
  "jung-style",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "ttf-parser",
 ]
 
@@ -1522,7 +1522,7 @@ name = "jung-mvt"
 version = "0.2.0"
 source = "git+https://github.com/GeoLang/jung.git?branch=master#b0fb7d379c492a8bb7b7ddbef0b4dc6519fbf5a1"
 dependencies = [
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1532,7 +1532,7 @@ source = "git+https://github.com/GeoLang/jung.git?branch=master#b0fb7d379c492a8b
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1546,7 +1546,7 @@ dependencies = [
  "laz",
  "log",
  "num-traits",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "uuid",
 ]
 
@@ -1580,9 +1580,9 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.38.2"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
  "cc",
  "pkg-config",
@@ -1757,7 +1757,7 @@ name = "nubis-core"
 version = "0.1.0"
 source = "git+https://github.com/GeoLang/nubis.git?branch=master#b758f279a4965f4c13799cf18f4e0c922296f152"
 dependencies = [
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2038,18 +2038,18 @@ dependencies = [
 [[package]]
 name = "projicio-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#2d1a07cb9ef55d4b24b9ed71340f48d0c33830e3"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#871f2db7d6887414e4328fb7afe186cc0e16e1f9"
 dependencies = [
  "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09)",
  "projicio-epsg-format",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "projicio-epsg-format"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#2d1a07cb9ef55d4b24b9ed71340f48d0c33830e3"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#871f2db7d6887414e4328fb7afe186cc0e16e1f9"
 
 [[package]]
 name = "quick-error"
@@ -2083,7 +2083,7 @@ dependencies = [
  "rustc-hash",
  "rustls",
  "socket2",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "web-time",
@@ -2104,7 +2104,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "tinyvec",
  "tracing",
  "web-time",
@@ -2327,19 +2327,18 @@ dependencies = [
 
 [[package]]
 name = "rsqlite-vfs"
-version = "0.1.1"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c51c9ae4df8a7fba42103df5c621fa3c37eccf3a3c650879e90fc48b11cc192c"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
- "hashbrown 0.16.1",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rusqlite"
-version = "0.40.2"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
 dependencies = [
  "bitflags 2.11.1",
  "fallible-iterator",
@@ -2652,14 +2651,12 @@ dependencies = [
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.5.5"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc3efc0da82635d7e1ced0053bbbfa8c7ab9645d0bf36ceb4f7127bb85315d75"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
 dependencies = [
  "cc",
- "js-sys",
  "rsqlite-vfs",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -2748,7 +2745,7 @@ source = "git+https://github.com/GeoLang/terrano.git?branch=master#81d9f758e29d0
 dependencies = [
  "flate2",
  "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=743a653d37aa04699984b32018cdecb4d695da4e)",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2762,11 +2759,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.18"
+version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4288b5bcbc7920c07a1149a35cf9590a2aa808e0bc1eafaade0b80947865fbc4"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
 dependencies = [
- "thiserror-impl 2.0.18",
+ "thiserror-impl 2.0.21",
 ]
 
 [[package]]
@@ -2782,13 +2779,13 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.18"
+version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebc4ee7f67670e9b64d05fa4253e753e016c6c95ff35b89b7941d6b856dec1d5"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.117",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2929,7 +2926,7 @@ dependencies = [
  "i_overlay",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3731,7 +3728,7 @@ dependencies = [
  "rayon_iter_concurrent_limit",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "thread_local",
  "unsafe_cell_slice",
  "uuid",
@@ -3756,7 +3753,7 @@ dependencies = [
  "inventory",
  "itertools",
  "rayon",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "tinyvec",
  "zarrs_metadata",
  "zarrs_plugin",
@@ -3788,7 +3785,7 @@ dependencies = [
  "inventory",
  "itertools",
  "rayon",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "unsafe_cell_slice",
  "zarrs_chunk_grid",
  "zarrs_data_type",
@@ -3810,7 +3807,7 @@ dependencies = [
  "paste",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "zarrs_metadata",
  "zarrs_plugin",
 ]
@@ -3829,7 +3826,7 @@ dependencies = [
  "page_size",
  "pathdiff",
  "positioned-io",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "walkdir",
  "zarrs_storage",
 ]
@@ -3845,7 +3842,7 @@ dependencies = [
  "monostate",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3860,7 +3857,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_repr",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "zarrs_metadata",
 ]
 
@@ -3873,7 +3870,7 @@ dependencies = [
  "paste",
  "regex",
  "serde_json",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3886,7 +3883,7 @@ dependencies = [
  "bytes",
  "derive_more",
  "itertools",
- "thiserror 2.0.18",
+ "thiserror 2.0.21",
  "unsafe_cell_slice",
 ]
 
