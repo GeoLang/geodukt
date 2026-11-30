@@ -967,7 +967,7 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#df4fcd2865dcb3ff0573fb5143c7f7c8f4ffeb4e"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#82baf969302be7776a331708697c1033deaed354"
 dependencies = [
  "base64",
  "copc-core",
@@ -1507,7 +1507,7 @@ dependencies = [
 [[package]]
 name = "jung-core"
 version = "0.2.0"
-source = "git+https://github.com/GeoLang/jung.git?branch=master#b0fb7d379c492a8bb7b7ddbef0b4dc6519fbf5a1"
+source = "git+https://github.com/GeoLang/jung.git?branch=master#fe2139ebdd938ed0d79ef2b2ad3d66b6b283fedb"
 dependencies = [
  "jung-mvt",
  "jung-style",
@@ -1520,7 +1520,7 @@ dependencies = [
 [[package]]
 name = "jung-mvt"
 version = "0.2.0"
-source = "git+https://github.com/GeoLang/jung.git?branch=master#b0fb7d379c492a8bb7b7ddbef0b4dc6519fbf5a1"
+source = "git+https://github.com/GeoLang/jung.git?branch=master#fe2139ebdd938ed0d79ef2b2ad3d66b6b283fedb"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1528,7 +1528,7 @@ dependencies = [
 [[package]]
 name = "jung-style"
 version = "0.2.0"
-source = "git+https://github.com/GeoLang/jung.git?branch=master#b0fb7d379c492a8bb7b7ddbef0b4dc6519fbf5a1"
+source = "git+https://github.com/GeoLang/jung.git?branch=master#fe2139ebdd938ed0d79ef2b2ad3d66b6b283fedb"
 dependencies = [
  "serde",
  "serde_json",
@@ -1755,7 +1755,7 @@ dependencies = [
 [[package]]
 name = "nubis-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/nubis.git?branch=master#b758f279a4965f4c13799cf18f4e0c922296f152"
+source = "git+https://github.com/GeoLang/nubis.git?branch=master#c068308317a0d4481cf22336ac3d24f69574e27c"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -2038,7 +2038,7 @@ dependencies = [
 [[package]]
 name = "projicio-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#871f2db7d6887414e4328fb7afe186cc0e16e1f9"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#0fa55cac1413e29d3adc519393e504734dbcc49a"
 dependencies = [
  "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09)",
  "projicio-epsg-format",
@@ -2049,7 +2049,7 @@ dependencies = [
 [[package]]
 name = "projicio-epsg-format"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#871f2db7d6887414e4328fb7afe186cc0e16e1f9"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#0fa55cac1413e29d3adc519393e504734dbcc49a"
 
 [[package]]
 name = "quick-error"
@@ -2741,7 +2741,7 @@ dependencies = [
 [[package]]
 name = "terrano-core"
 version = "0.3.0"
-source = "git+https://github.com/GeoLang/terrano.git?branch=master#81d9f758e29d0bfe6e763ef141616f7c17f7d65c"
+source = "git+https://github.com/GeoLang/terrano.git?branch=master#be64bede2d5ab4d334473fb0289a3bcf2df3f186"
 dependencies = [
  "flate2",
  "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=743a653d37aa04699984b32018cdecb4d695da4e)",
@@ -2921,7 +2921,7 @@ checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 [[package]]
 name = "topoi-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/topoi.git?branch=master#4cece0a7e48e912120c571d8efdc0d2104f3071a"
+source = "git+https://github.com/GeoLang/topoi.git?branch=master#c4fc58f0d911483398977e0268ee4acce2ad71c6"
 dependencies = [
  "i_overlay",
  "serde",
