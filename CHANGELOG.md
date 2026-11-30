@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them with `execute_batch`, so a manifest could run any SQL, `ATTACH` included.
 
 ### Fixed
+- 2026-11-30: `expression` arithmetic on `$area`, `$length` or
+  `$num_vertices`, such as `acres = "$area / 4047"`, computes from the
+  geometry, where it used to look up a property named `$area` and write null.
 - 2026-11-28: `reproject` and `buffer` fail with the coordinate and projicio's
   reason when a point cannot be converted, such as a latitude past 90 degrees.
   They used to keep the input coordinate, so `buffer` read lon/lat as metres

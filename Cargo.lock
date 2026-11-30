@@ -973,7 +973,7 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#6f68c64dcd22bc3ec1cc4b2d45bee91e64eb4461"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#d86e1dec511e73679328c03175b193a01c0418c2"
 dependencies = [
  "base64",
  "copc-core",
