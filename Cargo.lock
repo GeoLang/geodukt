@@ -522,12 +522,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0a5c400df2834b80a4c3327b3aad3a4c4cd4de0629063962b03235697506a28"
 
 [[package]]
-name = "crs-definitions"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d18c61d944a9f854f35279f9a5d75ab562fb076dab3f49e53d6f0edbff4f44ea"
-
-[[package]]
 name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -919,11 +913,11 @@ dependencies = [
 name = "geodukt-io"
 version = "0.1.0"
 dependencies = [
- "crs-definitions",
  "csv",
  "geodukt-core",
  "geoplumb",
  "libc",
+ "projicio-core",
  "rusqlite",
  "serde",
  "serde_json",
@@ -973,12 +967,11 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#d86e1dec511e73679328c03175b193a01c0418c2"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#5bcc0a31df28875bdfd18aa65bfe0a5906e48439"
 dependencies = [
  "base64",
  "copc-core",
  "copc-reader",
- "crs-definitions",
  "csv",
  "futures",
  "inventory",
@@ -2045,7 +2038,7 @@ dependencies = [
 [[package]]
 name = "projicio-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#685fed0881113454adc3ab48d86a3a81a7d6153a"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#2d1a07cb9ef55d4b24b9ed71340f48d0c33830e3"
 dependencies = [
  "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09)",
  "projicio-epsg-format",
@@ -2056,7 +2049,7 @@ dependencies = [
 [[package]]
 name = "projicio-epsg-format"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#685fed0881113454adc3ab48d86a3a81a7d6153a"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#2d1a07cb9ef55d4b24b9ed71340f48d0c33830e3"
 
 [[package]]
 name = "quick-error"

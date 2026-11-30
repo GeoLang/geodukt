@@ -13,6 +13,8 @@ use std::path::Path;
 use geodukt_core::feature::{FeatureCollection, Properties, Value};
 use geodukt_core::geometry::{Coord, FeatureGeometry, Polygon};
 use geodukt_core::pipeline::PipelineError;
+use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+use projicio_core::iso19111::{WktDialect, WktLayout};
 use shapefile::dbase::{FieldName, FieldValue, Record, TableWriterBuilder};
 use shapefile::record::EsriShape;
 
@@ -451,14 +453,23 @@ where
 /// Write the .prj sidecar when the CRS resolves to an EPSG code we have WKT for.
 /// A missing CRS is not an error, the shapefile is still complete without it.
 fn write_prj(path: &Path, crs: Option<&str>) -> Result<(), PipelineError> {
-    let Some(wkt) = crs.and_then(epsg_code).and_then(crs_definitions::from_code) else {
+    let Some(code) = crs.and_then(epsg_code) else {
         return Ok(());
     };
-    create_sidecar(&path.with_extension("prj"))?.write_all(wkt.wkt.as_bytes())?;
+    let reference_system = match create_coordinate_reference_system(code) {
+        Ok(reference_system) => reference_system,
+        Err(projicio_core::Error::NoSuchAuthorityCode { .. }) => return Ok(()),
+        Err(e) => return Err(sink_err(format!("EPSG:{code}: {e}"))),
+    };
+    // gdal's shapefile driver writes the .prj as single-line ESRI WKT1 with no newline
+    let wkt = reference_system
+        .to_wkt(WktDialect::Wkt1Esri, WktLayout::SingleLine)
+        .map_err(|e| sink_err(format!("EPSG:{code}: {e}")))?;
+    create_sidecar(&path.with_extension("prj"))?.write_all(wkt.as_bytes())?;
     Ok(())
 }
 
-fn epsg_code(crs: &str) -> Option<u16> {
+fn epsg_code(crs: &str) -> Option<u32> {
     let (authority, code) = crs.split_once(':')?;
     if !authority.eq_ignore_ascii_case("EPSG") {
         return None;
@@ -646,8 +657,10 @@ mod tests {
         for ext in ["shp", "shx", "dbf", "prj"] {
             assert!(path.with_extension(ext).exists(), "missing .{ext} sidecar");
         }
+        // ogr2ogr -t_srs EPSG:3857 to a shapefile, gdal 3.12.4
+        let gdal_prj = include_str!("../tests/data/gdal_epsg_3857.prj");
         let prj = std::fs::read_to_string(path.with_extension("prj")).unwrap();
-        assert!(prj.contains("3857"), "prj should describe EPSG:3857: {prj}");
+        assert_eq!(prj, gdal_prj);
     }
 
     #[test]

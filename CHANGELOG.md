@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-11-30: the shapefile sink builds the `.prj` from projicio's EPSG
+  registry as single-line ESRI WKT1 with no trailing newline, the bytes
+  ogr2ogr writes, where it used to write WKT1 with `AUTHORITY` from
+  crs-definitions, which is no longer a dependency. A code projicio's
+  registry does not hold still writes no `.prj`, and a code it holds but
+  cannot build or write as ESRI WKT1 fails the sink. geoplumb is locked at
+  5bcc0a3, whose shapefile reader identifies ESRI WKT1, so a shapefile geodukt
+  writes reads back with its EPSG code.
 - 2026-11-30: `expression` runs on geoplumb at the head of a pipeline, as
   `filter`, `schema_map` and `clip` do, unless a column uses `$area`,
   `$length`, `$num_vertices` or `$geom_type`. Both paths evaluate through

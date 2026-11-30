@@ -167,10 +167,8 @@ path = "{output}"
             "missing .{ext} sidecar"
         );
     }
-    let prj = std::fs::read_to_string(output.with_extension("prj")).unwrap();
-    assert!(prj.contains("4326"), "prj should describe EPSG:4326: {prj}");
-
     let written = read_shapefile(&output, &None).unwrap();
+    assert_eq!(written.crs.as_deref(), Some("EPSG:4326"));
     assert_eq!(written.len(), 2);
     assert!(matches!(
         written.features[0].geometry,
