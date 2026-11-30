@@ -11,6 +11,7 @@ use geodukt_core::geometry::{self, Coord, FeatureGeometry, LineString, Point, Po
 use geodukt_core::manifest::{Manifest, Sink, Source};
 use geodukt_core::pipeline::{Pipeline, PipelineError, SinkWriter, SourceReader, TransformOp};
 use geodukt_transforms::clip::ClipTransform;
+use geodukt_transforms::expression::ExpressionTransform;
 use geodukt_transforms::filter::FilterTransform;
 
 /// vertices one unit apart along axis-aligned edges, so the collection's
@@ -373,5 +374,50 @@ fn test_engine_clip_matches_the_direct_clip() {
     assert_eq!(
         ends(&through_engine.features[1].geometry),
         Some((Coord::new(300.0, 100.0), Coord::new(300.0, 400.0)))
+    );
+}
+
+const EXPRESSION_MANIFEST: &str = r#"
+[project]
+name = "parity"
+
+[[source]]
+name = "input"
+format = "geojson"
+path = "in.geojson"
+
+[[transform]]
+name = "computed"
+input = "input"
+operation = "expression"
+expressions = { half = "n / 2", copy = "$prop.kind", tag = "engine" }
+
+[[sink]]
+name = "out"
+input = "computed"
+format = "geojson"
+path = "out.geojson"
+"#;
+
+#[test]
+fn test_a_tiled_engine_expression_matches_the_direct_expression() {
+    let fc = collection();
+    let (through_engine, counts) = through_engine(EXPRESSION_MANIFEST, "expression", &fc);
+
+    let mut expressions = toml::value::Table::new();
+    for (column, text) in [("half", "n / 2"), ("copy", "$prop.kind"), ("tag", "engine")] {
+        expressions.insert(column.into(), toml::Value::String(text.into()));
+    }
+    let params = HashMap::from([("expressions".into(), toml::Value::Table(expressions))]);
+    let direct = ExpressionTransform.apply(&fc, &params).unwrap();
+
+    assert_eq!(counts, vec![4, 4, 4]);
+    assert_eq!(through_engine.len(), direct.len());
+    for (got, want) in through_engine.features.iter().zip(&direct.features) {
+        assert_eq!(got.properties, want.properties);
+    }
+    assert_eq!(
+        through_engine.features[3].properties.get("half"),
+        Some(&Value::Float(1.5))
     );
 }

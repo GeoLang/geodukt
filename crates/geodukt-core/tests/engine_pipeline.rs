@@ -294,17 +294,14 @@ path = "out.geojson"
     );
 }
 
-/// a collapsed ring has bbox so the engine will hold it, and zero area so
-/// GeometryValid rejects it. a filter under the source is resident.
-fn collapsed_road() -> Feature {
+fn unclosed_road() -> Feature {
+    // geoplumb's clip keeps a ring with area, and geodukt's quality check rejects one under four coordinates
     Feature {
         geometry: FeatureGeometry::Polygon(Polygon::new(
             Ring::new(vec![
                 Coord::new(0.0, 0.0),
                 Coord::new(1.0, 0.0),
                 Coord::new(1.0, 1.0),
-                Coord::new(1.0, 0.0),
-                Coord::new(0.0, 0.0),
             ]),
             vec![],
         )),
@@ -317,7 +314,7 @@ struct InvalidReader;
 impl SourceReader for InvalidReader {
     fn read_source(&self, _source: &Source) -> Result<FeatureCollection, PipelineError> {
         Ok(FeatureCollection::new(
-            vec![collapsed_road(), square(2.0, "road")],
+            vec![unclosed_road(), square(2.0, "road")],
             Some("EPSG:4326".into()),
         ))
     }

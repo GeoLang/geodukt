@@ -15,7 +15,7 @@ Geodukt resolves the dependencies between sources, transforms and sinks, runs th
 - **Formats**: sources and sinks read and write GeoJSON, GeoPackage, Shapefile and CSV.
 - **No PROJ, GEOS or GDAL**: geometry comes from [topoi](https://github.com/GeoLang/topoi) and coordinate transforms from [projicio](https://github.com/GeoLang/projicio). The build still needs a C toolchain, because `geodukt-io` and `geodukt-server` use rusqlite with `bundled`, which compiles SQLite.
 - **Project flags** on `[project]`, all off by default:
-  - `quality = true` fails a transform whose output holds an invalid geometry, including `filter`, `schema_map` and `clip` when they run on geoplumb.
+  - `quality = true` fails a transform whose output holds an invalid geometry, including `filter`, `schema_map`, `clip` and `expression` when they run on geoplumb.
   - `incremental = true` hashes the source files into `.geodukt/incremental.json` and skips the run when none changed.
   - `lineage = true` writes `.geodukt/lineage.json` after a successful run. Feature index mappings are recorded only for operations that keep feature order. Filter, clip and dissolve record node-level provenance.
   - `.geodukt/` is created in the working directory, not beside the manifest.
@@ -375,9 +375,11 @@ A run walks the DAG one wave at a time, a wave being the nodes whose inputs are
 all ready. The head of a pipeline that
 [geoplumb](https://github.com/GeoLang/geoplumb) can run goes onto a geoplumb pull
 graph instead of the in-memory transforms: a source whose next operation is
-`filter`, `schema_map` or `clip` becomes a geoplumb source, those operations
-become geoplumb elements, and the features come back at the first node geoplumb
-cannot run, pulled over the whole extent and merged back into whole features.
+`filter`, `schema_map`, `clip` or `expression` becomes a geoplumb source, those
+operations become geoplumb elements, and the features come back at the first
+node geoplumb cannot run, pulled over the whole extent and merged back into whole
+features. An `expression` using `$area`, `$length`, `$num_vertices` or
+`$geom_type` stays off geoplumb, because geoplumb splits features at tile seams.
 Feature counts per step are the same either way. A source with no such operation
 under it does not use geoplumb.
 

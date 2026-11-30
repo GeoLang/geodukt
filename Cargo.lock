@@ -673,6 +673,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
+name = "erased-serde"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
+dependencies = [
+ "serde",
+ "serde_core",
+ "typeid",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -949,9 +960,11 @@ name = "geodukt-transforms"
 version = "0.1.0"
 dependencies = [
  "geodukt-core",
+ "geoplumb",
  "projicio-core",
  "rayon",
  "serde",
+ "serde_json",
  "thiserror 2.0.18",
  "toml",
  "topoi-core",
@@ -960,7 +973,7 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#1ee0dda4328309fe9b89bb1182edd2c081ba3721"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#6f68c64dcd22bc3ec1cc4b2d45bee91e64eb4461"
 dependencies = [
  "base64",
  "copc-core",
@@ -977,6 +990,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "ruzstd",
+ "serde",
  "serde_json",
  "shapefile 0.9.0",
  "smartcore",
@@ -985,6 +999,19 @@ dependencies = [
  "tokio",
  "topoi-core",
  "zarrs",
+]
+
+[[package]]
+name = "geotiff-reader"
+version = "0.1.0"
+source = "git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09#34b82a5b7ca6157de261cb46dcb6389613ab0a09"
+dependencies = [
+ "flate2",
+ "image-webp",
+ "ruzstd",
+ "thiserror 2.0.18",
+ "weezl",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2018,9 +2045,9 @@ dependencies = [
 [[package]]
 name = "projicio-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#c55522adcc8c81649d5b742718fae421531ba194"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#685fed0881113454adc3ab48d86a3a81a7d6153a"
 dependencies = [
- "geotiff-reader",
+ "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09)",
  "projicio-epsg-format",
  "serde_json",
  "thiserror 2.0.18",
@@ -2029,7 +2056,7 @@ dependencies = [
 [[package]]
 name = "projicio-epsg-format"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#c55522adcc8c81649d5b742718fae421531ba194"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#685fed0881113454adc3ab48d86a3a81a7d6153a"
 
 [[package]]
 name = "quick-error"
@@ -2616,6 +2643,8 @@ dependencies = [
  "num-traits",
  "ordered-float",
  "rand 0.10.4",
+ "serde",
+ "typetag",
 ]
 
 [[package]]
@@ -2725,7 +2754,7 @@ version = "0.3.0"
 source = "git+https://github.com/GeoLang/terrano.git?branch=master#81d9f758e29d0bfe6e763ef141616f7c17f7d65c"
 dependencies = [
  "flate2",
- "geotiff-reader",
+ "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=743a653d37aa04699984b32018cdecb4d695da4e)",
  "thiserror 2.0.18",
 ]
 
@@ -3018,10 +3047,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
+
+[[package]]
 name = "typenum"
 version = "1.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40ce102ab67701b8526c123c1bab5cbe42d7040ccfd0f64af1a385808d2f43de"
+
+[[package]]
+name = "typetag"
+version = "0.2.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c90e86058a30d42a1a928dfb4b49bb33c98c3a2b4909492e6b0881cd94798ec2"
+dependencies = [
+ "erased-serde",
+ "inventory",
+ "once_cell",
+ "serde",
+ "typetag-impl",
+]
+
+[[package]]
+name = "typetag-impl"
+version = "0.2.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f153acc4e99a5f2a5aefa09fb078be54e26271b2813f6041200b224c098d8328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "unicode-ident"

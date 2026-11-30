@@ -2,12 +2,20 @@
 
 use std::collections::HashMap;
 
-use geodukt_core::feature::{Feature, FeatureCollection, Value};
-use geodukt_core::geometry::FeatureGeometry;
+use geodukt_core::feature::{Feature, FeatureCollection};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
+use geodukt_core::routing::{from_json, to_json};
+use geoplumb::elements::Expression;
 
 /// Expression operation: adds computed columns based on geometry or property expressions.
 pub struct ExpressionTransform;
+
+fn failure(message: String) -> PipelineError {
+    PipelineError::Transform {
+        name: "expression".into(),
+        message,
+    }
+}
 
 impl TransformOp for ExpressionTransform {
     fn apply(
@@ -15,28 +23,42 @@ impl TransformOp for ExpressionTransform {
         input: &FeatureCollection,
         params: &HashMap<String, toml::Value>,
     ) -> Result<FeatureCollection, PipelineError> {
-        // Parse expressions: {"output_col": "expression", ...}
-        let expressions: HashMap<String, String> =
+        let columns: Vec<(String, Expression)> =
             crate::params::table(params, "expression", "expressions")?
                 .iter()
-                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .filter_map(|(k, v)| Some((k.clone(), Expression::parse(v.as_str()?))))
                 .collect();
 
-        let features: Vec<Feature> = input
+        let features = input
             .features
             .iter()
             .map(|f| {
-                let mut props = f.properties.clone();
-                for (col, expr) in &expressions {
-                    let value = evaluate_expression(expr, &f.geometry, &f.properties);
-                    props.insert(col.clone(), value);
+                let json = f
+                    .properties
+                    .iter()
+                    .map(|(k, v)| {
+                        let value = to_json(v).ok_or_else(|| {
+                            failure(format!("property '{k}' is {v:?}, which has no json form"))
+                        })?;
+                        Ok((k.clone(), value))
+                    })
+                    .collect::<Result<HashMap<String, serde_json::Value>, PipelineError>>()?;
+                let mut properties = f.properties.clone();
+                for (column, expression) in &columns {
+                    let value = expression
+                        .evaluate(&f.geometry, &json)
+                        .map_err(|e| failure(format!("column '{column}': {e}")))?;
+                    properties.insert(
+                        column.clone(),
+                        from_json(&value).expect("expressions evaluate to scalars"),
+                    );
                 }
-                Feature {
+                Ok(Feature {
                     geometry: f.geometry.clone(),
-                    properties: props,
-                }
+                    properties,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, PipelineError>>()?;
 
         Ok(FeatureCollection::new(features, input.crs.clone()))
     }
@@ -46,120 +68,11 @@ impl TransformOp for ExpressionTransform {
     }
 }
 
-/// Simple expression evaluator supporting built-in functions.
-fn evaluate_expression(
-    expr: &str,
-    geometry: &FeatureGeometry,
-    properties: &HashMap<String, Value>,
-) -> Value {
-    let expr = expr.trim();
-
-    // Built-in geometry functions
-    match expr {
-        "$area" => {
-            let area = match geometry {
-                FeatureGeometry::Polygon(p) => p.area(),
-                FeatureGeometry::MultiPolygon(mp) => mp.area(),
-                _ => 0.0,
-            };
-            Value::Float(area)
-        }
-        "$length" => {
-            let length = match geometry {
-                FeatureGeometry::LineString(ls) => ls.length(),
-                FeatureGeometry::MultiLineString(mls) => mls.length(),
-                _ => 0.0,
-            };
-            Value::Float(length)
-        }
-        "$num_vertices" => {
-            let count = count_vertices(geometry);
-            Value::Integer(count)
-        }
-        "$geom_type" => Value::String(geometry_type_name(geometry).to_string()),
-        _ => {
-            // Property reference: $prop.field_name
-            if let Some(field) = expr.strip_prefix("$prop.") {
-                properties.get(field).cloned().unwrap_or(Value::Null)
-            }
-            // Arithmetic: field * number or field / number
-            else if let Some((field, op, num)) = parse_arithmetic(expr) {
-                match properties.get(&field) {
-                    Some(Value::Float(v)) => Value::Float(apply_op(*v, op, num)),
-                    Some(Value::Integer(v)) => Value::Float(apply_op(*v as f64, op, num)),
-                    _ => Value::Null,
-                }
-            } else {
-                // Literal string
-                Value::String(expr.to_string())
-            }
-        }
-    }
-}
-
-fn count_vertices(geom: &FeatureGeometry) -> i64 {
-    match geom {
-        FeatureGeometry::Point(_) => 1,
-        FeatureGeometry::LineString(ls) => ls.coords().len() as i64,
-        FeatureGeometry::Polygon(p) => polygon_vertices(p),
-        FeatureGeometry::MultiPoint(mp) => mp.points().len() as i64,
-        FeatureGeometry::MultiLineString(mls) => mls
-            .linestrings()
-            .iter()
-            .map(|ls| ls.coords().len() as i64)
-            .sum(),
-        FeatureGeometry::MultiPolygon(mp) => mp.polygons().iter().map(polygon_vertices).sum(),
-        FeatureGeometry::GeometryCollection(_) => 0,
-    }
-}
-
-fn polygon_vertices(poly: &geodukt_core::geometry::Polygon) -> i64 {
-    poly.exterior().coords().len() as i64
-        + poly
-            .interiors()
-            .iter()
-            .map(|r| r.coords().len() as i64)
-            .sum::<i64>()
-}
-
-fn geometry_type_name(geom: &FeatureGeometry) -> &'static str {
-    match geom {
-        FeatureGeometry::GeometryCollection(_) => "Unknown",
-        other => geodukt_core::geometry::type_name(other),
-    }
-}
-
-fn parse_arithmetic(expr: &str) -> Option<(String, char, f64)> {
-    for op in ['*', '/', '+', '-'] {
-        if let Some(pos) = expr.rfind(op) {
-            let field = expr[..pos].trim().to_string();
-            let num: f64 = expr[pos + 1..].trim().parse().ok()?;
-            return Some((field, op, num));
-        }
-    }
-    None
-}
-
-fn apply_op(value: f64, op: char, operand: f64) -> f64 {
-    match op {
-        '*' => value * operand,
-        '/' => {
-            if operand != 0.0 {
-                value / operand
-            } else {
-                0.0
-            }
-        }
-        '+' => value + operand,
-        '-' => value - operand,
-        _ => value,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geodukt_core::geometry::{Coord, Point, Polygon, Ring};
+    use geodukt_core::feature::Value;
+    use geodukt_core::geometry::{Coord, FeatureGeometry, Point, Polygon, Ring};
 
     #[test]
     fn test_expression_area() {
@@ -217,5 +130,20 @@ mod tests {
             result.features[0].properties.get("pop_k"),
             Some(&Value::Float(1.0))
         );
+    }
+
+    #[test]
+    fn test_expression_names_a_property_with_no_json_form() {
+        let features = vec![Feature {
+            geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
+            properties: HashMap::from([("bad".into(), Value::Float(f64::NAN))]),
+        }];
+        let fc = FeatureCollection::new(features, None);
+        let mut expr_table = toml::value::Table::new();
+        expr_table.insert("tag".into(), toml::Value::String("x".into()));
+        let params = HashMap::from([("expressions".into(), toml::Value::Table(expr_table))]);
+
+        let error = ExpressionTransform.apply(&fc, &params).unwrap_err();
+        assert!(error.to_string().contains("property 'bad'"), "{error}");
     }
 }

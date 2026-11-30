@@ -52,6 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-11-30: `expression` runs on geoplumb at the head of a pipeline, as
+  `filter`, `schema_map` and `clip` do, unless a column uses `$area`,
+  `$length`, `$num_vertices` or `$geom_type`. Both paths evaluate through
+  geoplumb's `Expression`, which replaces geodukt's own evaluator. A feature
+  with a NaN or infinite property now fails `expression` naming the property,
+  and so does a column whose arithmetic gives NaN or infinity, where both used
+  to be written as non-finite floats.
 - 2026-11-28: `reproject` and `buffer` convert points as PROJ's `proj_trans`
   does, through projicio's 3D `convert` with a height of 0. A point outside
   every operation's area of use gets PROJ's answer, so a NAD27 point in Paris

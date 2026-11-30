@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use geoplumb::elements::{VecClip, VecFilter, VecSchema, VecSrc};
+use geoplumb::elements::{Expression, VecClip, VecExpression, VecFilter, VecSchema, VecSrc};
 use geoplumb::{Bbox, Crs, Engine, Graph, NodeId, Transform as Element, VectorChunk, WindowReq};
 
 use crate::dag::Node;
@@ -197,6 +197,7 @@ fn element(t: &Transform) -> Option<Box<dyn Element>> {
         ))),
         "schema_map" => Some(Box::new(schema(t)?)),
         "clip" => Some(Box::new(clip(t)?)),
+        "expression" => Some(Box::new(expression(t)?)),
         _ => None,
     }
 }
@@ -238,6 +239,18 @@ fn schema(t: &Transform) -> Option<VecSchema> {
         None => HashMap::new(),
     };
     Some(VecSchema { rename, drop, add })
+}
+
+fn expression(t: &Transform) -> Option<VecExpression> {
+    let columns = t
+        .params
+        .get("expressions")?
+        .as_table()?
+        .iter()
+        .map(|(column, text)| Some((column.clone(), Expression::parse(text.as_str()?))))
+        .collect::<Option<Vec<_>>>()?;
+    // geoplumb refuses geometry measures, which run off the engine on whole features
+    VecExpression::new(columns).ok()
 }
 
 fn clip(t: &Transform) -> Option<VecClip> {
@@ -466,7 +479,7 @@ path = "out.geojson"
         residents_with(
             body,
             fc,
-            &registry(&["filter", "schema_map", "clip", "reproject"]),
+            &registry(&["filter", "schema_map", "clip", "reproject", "expression"]),
         )
     }
 
@@ -609,6 +622,32 @@ path = "out.geojson"
 "#
         );
         assert_eq!(residents(&body, &collection()), vec!["input", "roads"]);
+    }
+
+    fn expression_into_a_sink(expressions: &str) -> String {
+        format!(
+            r#"
+[[transform]]
+name = "roads"
+input = "input"
+operation = "expression"
+expressions = {expressions}
+{SINK}
+"#
+        )
+    }
+
+    #[test]
+    fn test_a_property_expression_is_resident() {
+        let body = expression_into_a_sink(r#"{ half = "n / 2", copy = "$prop.kind" }"#);
+        assert_eq!(residents(&body, &collection()), vec!["input", "roads"]);
+    }
+
+    /// a fragment holds only part of a feature's geometry
+    #[test]
+    fn test_a_geometry_measure_keeps_the_expression_off_the_engine() {
+        let body = expression_into_a_sink(r#"{ half = "n / 2", size = "$area" }"#);
+        assert!(residents(&body, &collection()).is_empty());
     }
 
     #[test]
