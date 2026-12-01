@@ -3,6 +3,7 @@ all-features = true
 
 [advisories]
 ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, and comes only through las" },
     { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, and comes only through zarrs" },
 ]
 

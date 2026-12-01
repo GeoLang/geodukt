@@ -7,7 +7,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::{SecondsFormat, Utc};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -137,7 +136,7 @@ impl RunStore {
             manifest,
             steps,
             started_at,
-            finished_at: now_rfc3339(),
+            finished_at: rfc3339_millis(jiff::Timestamp::now()),
             sub,
         };
         transaction.execute(
@@ -176,8 +175,9 @@ impl RunStore {
     }
 }
 
-pub(crate) fn now_rfc3339() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+pub(crate) fn rfc3339_millis(time: jiff::Timestamp) -> String {
+    // jiff's Display ends a timestamp in Z and truncates the fraction to the precision
+    format!("{time:.3}")
 }
 
 fn encode(record: &RunRecord) -> rusqlite::Result<String> {
@@ -211,6 +211,14 @@ mod tests {
     }
 
     #[test]
+    fn rfc3339_millis_truncates_to_three_fraction_digits_and_ends_in_z() {
+        let at = |nanosecond| rfc3339_millis(jiff::Timestamp::constant(1_764_590_400, nanosecond));
+        assert_eq!(at(0), "2025-12-01T12:00:00.000Z");
+        assert_eq!(at(120_000_000), "2025-12-01T12:00:00.120Z");
+        assert_eq!(at(123_999_999), "2025-12-01T12:00:00.123Z");
+    }
+
+    #[test]
     fn a_record_survives_reopening_the_database() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("runs.sqlite");
@@ -223,7 +231,7 @@ mod tests {
         };
         assert_eq!(stored.id, 2);
         assert_eq!(stored.started_at, "2026-08-12T09:00:00.000Z");
-        chrono::DateTime::parse_from_rfc3339(&stored.finished_at).unwrap();
+        stored.finished_at.parse::<jiff::Timestamp>().unwrap();
 
         let reopened = RunStore::open(Some(path)).unwrap();
         let runs = reopened.list(None).unwrap();

@@ -181,11 +181,11 @@ async fn valid_editor_token_runs_and_records_the_subject() {
     assert!(started <= finished, "{record}");
 }
 
-fn parse_rfc3339(record: &serde_json::Value, field: &str) -> chrono::DateTime<chrono::FixedOffset> {
+fn parse_rfc3339(record: &serde_json::Value, field: &str) -> jiff::Timestamp {
     let stamp = record[field]
         .as_str()
         .unwrap_or_else(|| panic!("expected {field} on {record}"));
-    chrono::DateTime::parse_from_rfc3339(stamp).unwrap()
+    stamp.parse().unwrap()
 }
 
 #[tokio::test]

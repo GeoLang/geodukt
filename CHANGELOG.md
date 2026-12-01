@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-12-01: run `started_at` and `finished_at` are made with `jiff` in place
+  of `chrono`, which RUSTSEC-2026-0543 flags, and geodukt-core drops its unused
+  `chrono` dependency. The text is unchanged, three fraction digits and `Z`.
+  `chrono` still comes in through `las`.
 - 2026-11-30: rusqlite moves from 0.40 to 0.43 in geodukt-io and geodukt-server,
   with geoplumb locked at df4fcd2, which moves to 0.43 too, so the build links
   one sqlite.

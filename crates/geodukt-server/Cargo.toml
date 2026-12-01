@@ -17,7 +17,7 @@ topoi-core = { git = "https://github.com/GeoLang/topoi.git", branch = "master" }
 toml = "1.1"
 platform-auth = { git = "https://github.com/GeoLang/platform-crates.git", branch = "master" }
 rusqlite = { version = "0.43", features = ["bundled"] }
-chrono = "0.4"
+jiff = "1.0.3"
 
 [dev-dependencies]
 jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"] }

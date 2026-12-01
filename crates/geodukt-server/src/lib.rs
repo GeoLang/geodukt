@@ -19,7 +19,7 @@ use tower_http::cors::CorsLayer;
 
 use auth::{AuthConfig, Caller};
 use caller_roots::CallerRoots;
-use runs::now_rfc3339;
+use runs::rfc3339_millis;
 pub use runs::{RunRecord, RunStatus, RunStore, StepRecord, StepStatus};
 
 use geodukt_core::manifest::Manifest;
@@ -181,7 +181,7 @@ async fn trigger_run(
     validate::check_missing_parameters(&manifest).map_err(RunError::Rejected)?;
 
     let name = manifest.project.name;
-    let started_at = now_rfc3339();
+    let started_at = rfc3339_millis(jiff::Timestamp::now());
 
     // a run reads whole files and computes inline, so it would hold an async
     // worker for as long as it takes
