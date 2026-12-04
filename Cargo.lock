@@ -972,7 +972,7 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#b013f90a0db37ab4cb68dba3133f0826cb1dd975"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#fb334984cc5cf7f165c6be34aea9d3a4ae7b1c6e"
 dependencies = [
  "base64",
  "copc-core",
@@ -1002,7 +1002,7 @@ dependencies = [
 [[package]]
 name = "geotiff-reader"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09#34b82a5b7ca6157de261cb46dcb6389613ab0a09"
+source = "git+https://github.com/GeoLang/geotiff-reader?rev=5ae9d4455ccef25515b814a61f2d94cbd900f410#5ae9d4455ccef25515b814a61f2d94cbd900f410"
 dependencies = [
  "flate2",
  "image-webp",
@@ -2083,9 +2083,10 @@ dependencies = [
 [[package]]
 name = "projicio-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#6171a53bece2b3065ae929fe7c1a31cd8ca4a5c6"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#aa80cd94a6b7a4110626031eb6de97abb8ccaa03"
 dependencies = [
  "geotiff-reader",
+ "jiff",
  "projicio-epsg-format",
  "serde_json",
  "thiserror 2.0.21",
@@ -2094,7 +2095,7 @@ dependencies = [
 [[package]]
 name = "projicio-epsg-format"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#6171a53bece2b3065ae929fe7c1a31cd8ca4a5c6"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#aa80cd94a6b7a4110626031eb6de97abb8ccaa03"
 
 [[package]]
 name = "quick-error"
@@ -2813,7 +2814,7 @@ dependencies = [
 [[package]]
 name = "terrano-core"
 version = "0.3.0"
-source = "git+https://github.com/GeoLang/terrano.git?branch=master#c814f8e3d5f69304e0dbdc832b846a476d46a18b"
+source = "git+https://github.com/GeoLang/terrano.git?branch=master#adb2417c68af97bf83a74bda6c03ffcb34185d8a"
 dependencies = [
  "flate2",
  "geotiff-reader",
