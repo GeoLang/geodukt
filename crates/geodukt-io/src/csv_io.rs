@@ -16,8 +16,8 @@ use geodukt_core::feature::{FeatureCollection, Properties, Value};
 use geodukt_core::geometry::{FeatureGeometry, Point};
 use geodukt_core::manifest::Sink;
 use geodukt_core::pipeline::{PipelineError, SinkWriter};
+use geoplumb::Crs;
 
-use crate::formats::epsg_crs;
 use crate::geojson_io::features_with_geometry;
 
 /// Header of the column holding the point longitude.
@@ -26,12 +26,11 @@ const LON_COLUMN: &str = "lon";
 /// Header of the column holding the point latitude.
 const LAT_COLUMN: &str = "lat";
 
-pub fn read_csv(path: &Path, crs: &Option<String>) -> Result<FeatureCollection, PipelineError> {
+pub fn read_csv(path: &Path, crs: Option<Crs>) -> Result<FeatureCollection, PipelineError> {
     let source_err = |message: String| PipelineError::Source {
         name: path.display().to_string(),
         message,
     };
-    let crs = epsg_crs(crs).map_err(source_err)?;
     let headers = csv::Reader::from_path(path)
         .and_then(|mut reader| reader.headers().cloned())
         .map_err(|e| source_err(e.to_string()))?;
@@ -47,7 +46,7 @@ pub fn read_csv(path: &Path, crs: &Option<String>) -> Result<FeatureCollection, 
         .map_err(|e| source_err(e.to_string()))?;
     Ok(FeatureCollection::new(
         features_with_geometry(collection),
-        Some(crs.to_string()),
+        Some(crs.unwrap_or_else(Crs::wgs84)),
     ))
 }
 
@@ -177,7 +176,7 @@ mod tests {
     fn test_coordinate_columns_resolve_by_alias_in_any_case() {
         let (_dir, path) = csv_file("Name,Latitude,X\npark,2.5,1.5\n");
 
-        let fc = read_csv(&path, &None).unwrap();
+        let fc = read_csv(&path, None).unwrap();
         assert_eq!(fc.len(), 1);
         assert!(geodukt_core::geometry::equals(
             &fc.features[0].geometry,
@@ -193,36 +192,26 @@ mod tests {
     fn test_crs_comes_from_the_source_and_defaults_to_wgs84() {
         let (_dir, path) = csv_file("lon,lat\n500000,4000000\n");
 
-        let named = read_csv(&path, &Some("EPSG:32633".into())).unwrap();
-        assert_eq!(named.crs.as_deref(), Some("EPSG:32633"));
-        let unnamed = read_csv(&path, &None).unwrap();
-        assert_eq!(unnamed.crs.as_deref(), Some("EPSG:4326"));
-    }
-
-    #[test]
-    fn test_a_crs_that_is_not_an_epsg_code_is_refused() {
-        let (_dir, path) = csv_file("lon,lat\n1,2\n");
-
-        let error = read_csv(&path, &Some("urn:ogc:def:crs:OGC:1.3:CRS84".into()))
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("is not EPSG:<code>"), "{error}");
+        let named = read_csv(&path, Some(Crs::from_epsg(32633).unwrap())).unwrap();
+        assert_eq!(named.crs, Some(Crs::from_epsg(32633).unwrap()));
+        let unnamed = read_csv(&path, None).unwrap();
+        assert_eq!(unnamed.crs, Some(Crs::wgs84()));
     }
 
     #[test]
     fn test_a_header_only_file_is_an_empty_collection() {
         let (_dir, path) = csv_file("lon,lat,name\n");
 
-        let fc = read_csv(&path, &None).unwrap();
+        let fc = read_csv(&path, None).unwrap();
         assert!(fc.is_empty());
-        assert_eq!(fc.crs.as_deref(), Some("EPSG:4326"));
+        assert_eq!(fc.crs, Some(Crs::wgs84()));
     }
 
     #[test]
     fn test_a_coordinate_that_is_not_a_number_fails_naming_its_line() {
         let (_dir, path) = csv_file("lon,lat\n1,2\nnorth,3\n");
 
-        let error = read_csv(&path, &None).unwrap_err().to_string();
+        let error = read_csv(&path, None).unwrap_err().to_string();
         assert!(error.contains("line 3"), "{error}");
     }
 
@@ -230,7 +219,7 @@ mod tests {
     fn test_a_missing_coordinate_column_is_named() {
         let (_dir, path) = csv_file("name,lon\npark,1\n");
 
-        let error = read_csv(&path, &None).unwrap_err().to_string();
+        let error = read_csv(&path, None).unwrap_err().to_string();
         assert!(error.contains("no lat/latitude/y column"), "{error}");
     }
 
@@ -286,14 +275,14 @@ mod tests {
                     ],
                 ),
             ],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         );
 
         let (_dir, path) = write_to_temp(&fc);
-        let back = read_csv(&path, &None).unwrap();
+        let back = read_csv(&path, None).unwrap();
 
         assert_eq!(back.len(), 2);
-        assert_eq!(back.crs.as_deref(), Some("EPSG:4326"));
+        assert_eq!(back.crs, Some(Crs::wgs84()));
         for (before, after) in fc.features.iter().zip(&back.features) {
             assert!(geodukt_core::geometry::equals(
                 &before.geometry,
@@ -310,7 +299,7 @@ mod tests {
         let (_dir, path) = write_to_temp(&fc);
 
         assert!(fs::read_to_string(&path).unwrap().contains("2.0"));
-        let back = read_csv(&path, &None).unwrap();
+        let back = read_csv(&path, None).unwrap();
         assert_eq!(
             back.features[0].properties.get("v"),
             Some(&Value::Float(2.0))
@@ -369,7 +358,7 @@ mod tests {
                 .contains("\"Paris, France\"")
         );
 
-        let back = read_csv(&path, &None).unwrap();
+        let back = read_csv(&path, None).unwrap();
         assert_eq!(
             back.features[0].properties.get("name"),
             Some(&Value::String("Paris, France".into()))

@@ -213,7 +213,7 @@ fn plan_step(node: &Node) -> PlanStep {
             format: Some(source.format.clone()),
             path: Some(source.path.clone()),
             layer: source.layer.clone(),
-            crs: source.crs.clone(),
+            crs: source.crs.as_ref().map(ToString::to_string),
             params: None,
         },
         Node::Transform(transform) => PlanStep {
@@ -295,6 +295,35 @@ path = "out/centers.geojson"
         assert_eq!(sink.kind, StepKind::Sink);
         assert_eq!(sink.input.as_deref(), Some("centers"));
         assert_eq!(sink.format.as_deref(), Some("geojson"));
+    }
+
+    fn source_with_crs(crs: &str) -> String {
+        format!(
+            r#"
+[project]
+name = "crs"
+
+[[source]]
+name = "sites"
+format = "csv"
+path = "sites.csv"
+crs = '{crs}'
+"#
+        )
+    }
+
+    #[test]
+    fn test_a_source_crs_without_an_epsg_code_is_shown_by_name() {
+        let wkt = include_str!("../../geodukt-io/tests/data/custom_tm.prj");
+        let plan = validate_manifest(&source_with_crs(wkt)).unwrap();
+        assert_eq!(plan.steps[0].crs.as_deref(), Some("Custom_TM"));
+    }
+
+    #[test]
+    fn test_a_source_crs_no_parser_reads_is_a_toml_problem() {
+        let problem = validate_manifest(&source_with_crs("not a crs")).unwrap_err();
+        assert_eq!(problem.kind, ProblemKind::Toml);
+        assert!(problem.message.contains("not a crs"), "{}", problem.message);
     }
 
     #[test]

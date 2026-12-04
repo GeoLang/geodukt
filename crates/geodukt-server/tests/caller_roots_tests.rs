@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use geodukt_core::feature::{Feature, FeatureCollection, Value};
+use geodukt_core::feature::{Crs, Feature, FeatureCollection, Value};
 use geodukt_core::geometry::{FeatureGeometry, Point};
 use geodukt_io::shapefile_io::write_shapefile;
 use geodukt_server::RunStore;
@@ -242,7 +242,7 @@ fn write_point_shapefile(path: &Path, name: &str) {
     };
     write_shapefile(
         path,
-        &FeatureCollection::new(vec![feature], Some("EPSG:4326".into())),
+        &FeatureCollection::new(vec![feature], Some(Crs::wgs84())),
     )
     .unwrap();
 }

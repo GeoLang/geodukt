@@ -13,6 +13,10 @@ use geodukt_core::pipeline::{Pipeline, PipelineError, SinkWriter, SourceReader, 
 use geodukt_transforms::clip::ClipTransform;
 use geodukt_transforms::expression::ExpressionTransform;
 use geodukt_transforms::filter::FilterTransform;
+use geodukt_transforms::reproject::ReprojectTransform;
+use geoplumb::caps::{Caps, ResRange, VectorCaps};
+use geoplumb::elements::Reproject;
+use geoplumb::{Bbox, Chunk, Crs, Transform as Element, VectorChunk, VectorFeature, WindowReq};
 
 /// vertices one unit apart along axis-aligned edges, so the collection's
 /// median segment length, and with it the engine's base resolution, is one
@@ -81,7 +85,7 @@ fn collection() -> FeatureCollection {
                 3,
             ),
         ],
-        Some("EPSG:4326".into()),
+        Some(Crs::wgs84()),
     )
 }
 
@@ -103,7 +107,7 @@ fn seam_collection() -> FeatureCollection {
             line((512.0, 0.0), (512.0, 512.0), 2),
             line((0.0, 0.0), (512.0, 0.0), 3),
         ],
-        Some("EPSG:4326".into()),
+        Some(Crs::wgs84()),
     )
 }
 
@@ -337,7 +341,7 @@ fn clip_collection() -> FeatureCollection {
             feature(FeatureGeometry::Point(Point::new(200.0, 200.0)), "keep", 2),
             feature(FeatureGeometry::Point(Point::new(450.0, 450.0)), "keep", 3),
         ],
-        Some("EPSG:4326".into()),
+        Some(Crs::wgs84()),
     )
 }
 
@@ -420,4 +424,127 @@ fn test_a_tiled_engine_expression_matches_the_direct_expression() {
         through_engine.features[3].properties.get("half"),
         Some(&Value::Float(1.5))
     );
+}
+
+const CUSTOM_CRS_MANIFEST: &str = r#"
+[project]
+name = "custom-crs"
+
+[[source]]
+name = "input"
+format = "geojson"
+path = "in.geojson"
+
+[[transform]]
+name = "kept"
+input = "input"
+operation = "filter"
+field = "kind"
+equals = "keep"
+
+[[transform]]
+name = "wgs84"
+input = "kept"
+operation = "reproject"
+to_crs = "EPSG:4326"
+
+[[sink]]
+name = "out"
+input = "wgs84"
+format = "geojson"
+path = "out.geojson"
+"#;
+
+fn reprojected_by_geoplumb(from: &Crs, point: Coord) -> Coord {
+    let caps = |crs: Crs| {
+        Caps::Vector(VectorCaps {
+            crs,
+            resolution: ResRange::ANY,
+            chunk_px: 256,
+        })
+    };
+    let mut reproject = Reproject::new(Crs::wgs84());
+    reproject
+        .configure(&caps(from.clone()), &caps(Crs::wgs84()))
+        .unwrap();
+    let input = Chunk::Vector(VectorChunk::new(
+        vec![VectorFeature {
+            id: 0,
+            geometry: FeatureGeometry::Point(Point(point)),
+            properties: HashMap::new(),
+        }],
+        Bbox::new(point.x - 1.0, point.y - 1.0, point.x + 1.0, point.y + 1.0),
+        1.0,
+        from.clone(),
+    ));
+    let window = WindowReq {
+        bbox: Bbox::new(-180.0, -90.0, 180.0, 90.0),
+        resolution: 0.001,
+        time: None,
+    };
+    let output = reproject
+        .compute(&window, &input)
+        .unwrap()
+        .into_vector()
+        .unwrap();
+    let [feature] = &output.features[..] else {
+        panic!("{} features came out of geoplumb", output.features.len());
+    };
+    geometry::coords(&feature.geometry)[0]
+}
+
+#[test]
+fn test_a_crs_without_an_epsg_code_runs_on_the_engine_and_reprojects_as_geoplumb_does() {
+    let crs = Crs::parse(include_str!("../../geodukt-io/tests/data/custom_tm.prj")).unwrap();
+    assert_eq!(crs.epsg(), None);
+    let points = [
+        Coord::new(123_456.0, 5_000_000.0),
+        Coord::new(124_456.0, 5_000_000.0),
+        Coord::new(125_456.0, 5_001_000.0),
+    ];
+    let kinds = ["keep", "skip", "keep"];
+    let fc = FeatureCollection::new(
+        points
+            .iter()
+            .zip(kinds)
+            .enumerate()
+            .map(|(n, (point, kind))| {
+                feature(FeatureGeometry::Point(Point(*point)), kind, n as i64)
+            })
+            .collect(),
+        Some(crs.clone()),
+    );
+
+    let transforms: HashMap<String, Box<dyn TransformOp>> = HashMap::from([
+        (
+            "filter".to_string(),
+            Box::new(OffEngine) as Box<dyn TransformOp>,
+        ),
+        (
+            "reproject".to_string(),
+            Box::new(ReprojectTransform) as Box<dyn TransformOp>,
+        ),
+    ]);
+    let pipeline = Pipeline::new(Manifest::from_toml(CUSTOM_CRS_MANIFEST).unwrap()).unwrap();
+    let writer = Writer::default();
+    let report = pipeline
+        .execute(&Reader(fc), &transforms, &writer)
+        .expect("the engine runs the filter, the registered one refuses to");
+    let counts: Vec<usize> = report.steps.iter().map(|s| s.feature_count).collect();
+    assert_eq!(counts, vec![3, 2, 2, 2]);
+
+    let out = writer.0.lock().unwrap().take().unwrap();
+    assert_eq!(out.crs, Some(Crs::wgs84()));
+    let kept = [points[0], points[2]];
+    for (got, source) in out.features.iter().zip(kept) {
+        let got = geometry::coords(&got.geometry)[0];
+        let want = reprojected_by_geoplumb(&crs, source);
+        assert!(
+            (got.x - want.x).abs() < 1e-9 && (got.y - want.y).abs() < 1e-9,
+            "{source:?} went to {got:?}, geoplumb puts it at {want:?}"
+        );
+    }
+    // the false easting sits on the central meridian, 15.3 degrees east
+    let first = geometry::coords(&out.features[0].geometry)[0];
+    assert!((first.x - 15.3).abs() < 1e-9, "{first:?}");
 }

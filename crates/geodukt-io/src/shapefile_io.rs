@@ -13,12 +13,12 @@ use std::path::Path;
 use geodukt_core::feature::{FeatureCollection, Properties, Value};
 use geodukt_core::geometry::{Coord, FeatureGeometry, Polygon};
 use geodukt_core::pipeline::PipelineError;
+use geoplumb::Crs;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{WktDialect, WktLayout};
 use shapefile::dbase::{FieldName, FieldValue, Record, TableWriterBuilder};
 use shapefile::record::EsriShape;
 
-use crate::formats::epsg_crs;
 use crate::geojson_io::features_with_geometry;
 
 fn source_err(message: impl Into<String>) -> PipelineError {
@@ -53,19 +53,12 @@ fn open_without_following_symlinks(
     options.open(path)
 }
 
-pub fn read_shapefile(
-    path: &Path,
-    crs: &Option<String>,
-) -> Result<FeatureCollection, PipelineError> {
-    let crs = match crs {
-        Some(_) => Some(epsg_crs(crs).map_err(source_err)?),
-        None => None,
-    };
+pub fn read_shapefile(path: &Path, crs: Option<Crs>) -> Result<FeatureCollection, PipelineError> {
     let (collection, crs) =
         geoplumb::elements::read_shapefile(path, crs).map_err(|e| source_err(e.to_string()))?;
     Ok(FeatureCollection::new(
         features_with_geometry(collection),
-        Some(crs.to_string()),
+        Some(crs),
     ))
 }
 
@@ -87,7 +80,7 @@ fn sink_err(message: impl Into<String>) -> PipelineError {
 }
 
 /// Write features to a Shapefile, creating the .shp, .shx and .dbf sidecars
-/// next to `path` plus a .prj when the collection carries a known EPSG code.
+/// next to `path` plus a .prj when the collection carries a CRS.
 ///
 /// Fails rather than mangling the data when the collection cannot be
 /// represented: mixed geometry types, attribute names over 10 bytes, values
@@ -112,7 +105,7 @@ pub fn write_shapefile(path: &Path, fc: &FeatureCollection) -> Result<(), Pipeli
         ShapeKind::Polygon => write_shapes(path, builder, fc, &fields, to_polygon),
     }?;
 
-    write_prj(path, fc.crs.as_deref())
+    write_prj(path, fc.crs.as_ref())
 }
 
 /// The shapefile shape type a geometry maps onto. One shapefile holds exactly one.
@@ -450,31 +443,24 @@ where
     Ok(())
 }
 
-/// Write the .prj sidecar when the CRS resolves to an EPSG code we have WKT for.
 /// A missing CRS is not an error, the shapefile is still complete without it.
-fn write_prj(path: &Path, crs: Option<&str>) -> Result<(), PipelineError> {
-    let Some(code) = crs.and_then(epsg_code) else {
+fn write_prj(path: &Path, crs: Option<&Crs>) -> Result<(), PipelineError> {
+    let Some(crs) = crs else {
         return Ok(());
     };
-    let reference_system = match create_coordinate_reference_system(code) {
-        Ok(reference_system) => reference_system,
-        Err(projicio_core::Error::NoSuchAuthorityCode { .. }) => return Ok(()),
-        Err(e) => return Err(sink_err(format!("EPSG:{code}: {e}"))),
-    };
-    // gdal's shapefile driver writes the .prj as single-line ESRI WKT1 with no newline
+    let wkt_error = |e: String| sink_err(format!("{crs} has no ESRI WKT1 for the .prj: {e}"));
+    let reference_system = match crs.epsg() {
+        Some(code) => {
+            create_coordinate_reference_system(code).map_err(|e| wkt_error(e.to_string()))
+        }
+        None => crs.projicio().map_err(|e| wkt_error(e.to_string())),
+    }?;
+    // gdal's OGRShapeDataSource::ICreateLayer writes the .prj as exportToWkt with FORMAT=WKT1_ESRI, one line and no newline
     let wkt = reference_system
         .to_wkt(WktDialect::Wkt1Esri, WktLayout::SingleLine)
-        .map_err(|e| sink_err(format!("EPSG:{code}: {e}")))?;
+        .map_err(|e| wkt_error(e.to_string()))?;
     create_sidecar(&path.with_extension("prj"))?.write_all(wkt.as_bytes())?;
     Ok(())
-}
-
-fn epsg_code(crs: &str) -> Option<u32> {
-    let (authority, code) = crs.split_once(':')?;
-    if !authority.eq_ignore_ascii_case("EPSG") {
-        return None;
-    }
-    code.trim().parse().ok()
 }
 
 #[cfg(test)]
@@ -514,7 +500,7 @@ mod tests {
     }
 
     fn read_back(path: &Path) -> FeatureCollection {
-        read_shapefile(path, &Some("EPSG:4326".into())).unwrap()
+        read_shapefile(path, Some(Crs::wgs84())).unwrap()
     }
 
     #[test]
@@ -540,14 +526,14 @@ mod tests {
                     ],
                 ),
             ],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         );
 
         let (_dir, path) = write_to_temp(&fc);
-        let back = read_shapefile(&path, &None).unwrap();
+        let back = read_shapefile(&path, None).unwrap();
 
         assert_eq!(back.len(), 2);
-        assert_eq!(back.crs.as_deref(), Some("EPSG:4326"));
+        assert_eq!(back.crs, Some(Crs::wgs84()));
         assert!(geodukt_core::geometry::equals(
             &back.features[0].geometry,
             &point(1.0, 2.0)
@@ -574,11 +560,11 @@ mod tests {
     fn test_crs_comes_from_the_prj_when_the_source_names_none() {
         let fc = FeatureCollection::new(
             vec![feature(point(1.0, 2.0), &[("id", Value::Integer(1))])],
-            Some("EPSG:3857".into()),
+            Some(Crs::web_mercator()),
         );
         let (_dir, path) = write_to_temp(&fc);
-        let back = read_shapefile(&path, &None).unwrap();
-        assert_eq!(back.crs.as_deref(), Some("EPSG:3857"));
+        let back = read_shapefile(&path, None).unwrap();
+        assert_eq!(back.crs, Some(Crs::web_mercator()));
     }
 
     #[test]
@@ -590,9 +576,9 @@ mod tests {
         let (_dir, path) = write_to_temp(&fc);
         assert!(!path.with_extension("prj").exists());
 
-        let back = read_shapefile(&path, &Some("EPSG:32633".into())).unwrap();
-        assert_eq!(back.crs.as_deref(), Some("EPSG:32633"));
-        let error = read_shapefile(&path, &None).unwrap_err();
+        let back = read_shapefile(&path, Some(Crs::from_epsg(32633).unwrap())).unwrap();
+        assert_eq!(back.crs, Some(Crs::from_epsg(32633).unwrap()));
+        let error = read_shapefile(&path, None).unwrap_err();
         assert!(matches!(error, PipelineError::Source { .. }), "{error}");
     }
 
@@ -650,7 +636,7 @@ mod tests {
     fn test_writes_all_sidecars_and_prj() {
         let fc = FeatureCollection::new(
             vec![feature(point(1.0, 2.0), &[("id", Value::Integer(1))])],
-            Some("EPSG:3857".into()),
+            Some(Crs::web_mercator()),
         );
         let (_dir, path) = write_to_temp(&fc);
 
@@ -661,6 +647,35 @@ mod tests {
         let gdal_prj = include_str!("../tests/data/gdal_epsg_3857.prj");
         let prj = std::fs::read_to_string(path.with_extension("prj")).unwrap();
         assert_eq!(prj, gdal_prj);
+    }
+
+    #[test]
+    fn test_a_prj_matching_no_epsg_code_reads_and_writes_back_the_same_crs() {
+        let custom_tm = include_str!("../tests/data/custom_tm.prj");
+        let fc = FeatureCollection::new(
+            vec![feature(
+                point(123_456.0, 5_000_000.0),
+                &[("id", Value::Integer(1))],
+            )],
+            None,
+        );
+        let (_dir, path) = write_to_temp(&fc);
+        std::fs::write(path.with_extension("prj"), custom_tm).unwrap();
+
+        let read = read_shapefile(&path, None).unwrap();
+        let crs = read.crs.clone().unwrap();
+        assert_eq!(crs.epsg(), None);
+        assert_eq!(crs.to_string(), "Custom_TM");
+
+        let (_copy_dir, copy) = write_to_temp(&read);
+        let back = read_shapefile(&copy, None).unwrap().crs.unwrap();
+        assert_eq!(back.epsg(), None);
+        assert_eq!(back.to_string(), "Custom_TM");
+        let (written, read_back) = (crs.projicio().unwrap(), back.projicio().unwrap());
+        assert!(
+            written.is_equivalent_to(&read_back, projicio_core::iso19111::Criterion::Equivalent),
+            "{written:?} read back as {read_back:?}"
+        );
     }
 
     #[test]
@@ -853,7 +868,7 @@ mod tests {
     fn test_read_refuses_a_symlinked_sidecar_with_or_without_a_target() {
         let fc = FeatureCollection::new(
             vec![feature(point(0.0, 0.0), &[("id", Value::Integer(1))])],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         );
         for extension in ["shx", "dbf", "prj", "cpg"] {
             let (dir, path) = write_to_temp(&fc);
@@ -866,7 +881,7 @@ mod tests {
 
             for target in [moved, dir.path().join(format!("absent.{extension}"))] {
                 std::os::unix::fs::symlink(&target, &sidecar).unwrap();
-                let error = read_shapefile(&path, &None).unwrap_err();
+                let error = read_shapefile(&path, None).unwrap_err();
                 assert!(
                     error.to_string().contains("without following symlinks"),
                     "{}: {error}",
@@ -882,7 +897,7 @@ mod tests {
     fn test_read_refuses_a_symlinked_uppercase_sidecar() {
         let fc = FeatureCollection::new(
             vec![feature(point(1.0, 2.0), &[("id", Value::Integer(1))])],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         );
         let (dir, path) = write_to_temp(&fc);
         for extension in ["shp", "shx", "dbf", "prj"] {
@@ -898,18 +913,10 @@ mod tests {
         std::fs::rename(shp.with_extension("DBF"), &moved).unwrap();
         std::os::unix::fs::symlink(&moved, shp.with_extension("DBF")).unwrap();
 
-        let error = read_shapefile(&shp, &None).unwrap_err();
+        let error = read_shapefile(&shp, None).unwrap_err();
         assert!(
             error.to_string().contains("without following symlinks"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn test_epsg_code_parsing() {
-        assert_eq!(epsg_code("EPSG:4326"), Some(4326));
-        assert_eq!(epsg_code("epsg:3857"), Some(3857));
-        assert_eq!(epsg_code("4326"), None);
-        assert_eq!(epsg_code("ESRI:102100"), None);
     }
 }

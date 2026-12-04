@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-12-04: a CRS without an EPSG code works end to end, on geoplumb
+  b013f90. A source `crs`, `from_crs` and `to_crs` take `EPSG:<code>`, WKT,
+  PROJJSON or a PROJ string, and a bad one fails the manifest parse. A `.prj`
+  or GeoPackage srs matching no code reads as a CRS without one, the
+  shapefile sink writes its `.prj` as ESRI WKT1, the GeoPackage sink writes
+  its WKT, and the engine runs a collection in it. Each of these used to
+  refuse or skip any CRS that was not `EPSG:<code>`. `/validate` shows such a
+  CRS by its name.
 - 2026-12-01: run `started_at` and `finished_at` are made with `jiff` in place
   of `chrono`, which RUSTSEC-2026-0543 flags, and geodukt-core drops its unused
   `chrono` dependency. The text is unchanged, three fraction digits and `Z`.

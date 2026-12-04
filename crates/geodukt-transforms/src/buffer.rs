@@ -50,11 +50,12 @@ fn buffer_collection(
     distance: f64,
     segments: usize,
 ) -> Result<FeatureCollection, PipelineError> {
-    let crs = input.crs.as_deref().unwrap_or("EPSG:4326");
-    let (lon, lat) = collection_center_lonlat(input, crs)?;
+    let crs = input.crs_or_wgs84();
+    let projicio_input = crs.transform_input();
+    let (lon, lat) = collection_center_lonlat(input, &projicio_input)?;
     let aeqd = local_aeqd(lon, lat);
-    let to_local = make_proj(crs, &aeqd)?;
-    let to_crs = make_proj(&aeqd, crs)?;
+    let to_local = make_proj(&projicio_input, &aeqd)?;
+    let to_crs = make_proj(&aeqd, &projicio_input)?;
 
     let features = input
         .features
@@ -137,7 +138,7 @@ mod tests {
                 geometry,
                 properties: HashMap::from([("id".into(), Value::Integer(1))]),
             }],
-            Some("EPSG:4326".into()),
+            Some(geoplumb::Crs::wgs84()),
         )
     }
 
@@ -344,7 +345,7 @@ mod tests {
 
         let result = op.apply(&input, &params(5.0)).unwrap();
         assert_eq!(result.len(), 1);
-        assert_eq!(result.crs, Some("EPSG:4326".into()));
+        assert_eq!(result.crs, Some(geoplumb::Crs::wgs84()));
         let mp = multipolygon(&result.features[0].geometry);
         assert!(mp.area() > 0.0);
         // properties survive the transform

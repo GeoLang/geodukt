@@ -1,5 +1,6 @@
 //! Pipeline manifest — TOML-based project definition.
 
+use geoplumb::Crs;
 use serde::{Deserialize, Serialize};
 
 /// Top-level pipeline manifest (geodukt.toml).
@@ -41,11 +42,35 @@ pub struct Source {
     pub name: String,
     pub format: String,
     pub path: String,
-    pub crs: Option<String>,
+    #[serde(default, with = "crs_text", skip_serializing_if = "Option::is_none")]
+    pub crs: Option<Crs>,
     /// Layer (table) to read for multi-layer formats such as GeoPackage.
     /// When absent the first feature table in the file is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
+}
+
+mod crs_text {
+    use geoplumb::Crs;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(crs: &Option<Crs>, serializer: S) -> Result<S::Ok, S::Error> {
+        match crs {
+            Some(crs) => serializer.serialize_str(&crs.transform_input()),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Crs>, D::Error> {
+        let Some(text) = Option::<String>::deserialize(deserializer)? else {
+            return Ok(None);
+        };
+        Crs::parse(&text)
+            .map(Some)
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 /// A transform node.
@@ -147,7 +172,7 @@ path = "output/buffered.geojson"
                 name: "src".into(),
                 format: "csv".into(),
                 path: "data.csv".into(),
-                crs: Some("EPSG:4326".into()),
+                crs: Some(Crs::parse(CUSTOM_TM_WKT).unwrap()),
                 layer: None,
             }],
             transform: vec![],
@@ -156,6 +181,46 @@ path = "output/buffered.geojson"
         let s = manifest.to_toml().unwrap();
         let parsed = Manifest::from_toml(&s).unwrap();
         assert_eq!(parsed.project.name, "roundtrip");
+        let crs = parsed.source[0].crs.as_ref().unwrap();
+        assert_eq!((crs.epsg(), crs.to_string().as_str()), (None, "Custom_TM"));
+    }
+
+    const CUSTOM_TM_WKT: &str = include_str!("../../geodukt-io/tests/data/custom_tm.prj");
+
+    fn source_with_crs(crs: &str) -> Result<Manifest, toml::de::Error> {
+        Manifest::from_toml(&format!(
+            r#"
+[project]
+name = "crs"
+
+[[source]]
+name = "sites"
+format = "csv"
+path = "sites.csv"
+crs = '{crs}'
+"#
+        ))
+    }
+
+    #[test]
+    fn test_a_source_crs_takes_wkt_without_an_epsg_code() {
+        let manifest = source_with_crs(CUSTOM_TM_WKT).unwrap();
+        let crs = manifest.source[0].crs.as_ref().unwrap();
+        assert_eq!(crs.epsg(), None);
+        assert_eq!(crs.to_string(), "Custom_TM");
+        assert_eq!(*crs, Crs::parse(CUSTOM_TM_WKT).unwrap());
+    }
+
+    #[test]
+    fn test_a_source_crs_takes_an_epsg_code() {
+        let manifest = source_with_crs("EPSG:32633").unwrap();
+        assert_eq!(manifest.source[0].crs, Some(Crs::from_epsg(32633).unwrap()));
+    }
+
+    #[test]
+    fn test_a_source_crs_no_parser_reads_fails_the_manifest() {
+        let error = source_with_crs("not a crs").unwrap_err().to_string();
+        assert!(error.contains("not a crs"), "{error}");
     }
 
     #[test]

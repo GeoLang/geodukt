@@ -7,11 +7,9 @@ use geodukt_core::feature::{Feature, FeatureCollection, Value};
 use geodukt_core::geometry::{FeatureGeometry, Point};
 use geodukt_core::pipeline::PipelineError;
 use geodukt_core::routing::to_json;
-use geoplumb::VectorFeature;
+use geoplumb::{Crs, VectorFeature};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
-
-use crate::formats::epsg_crs;
 
 /// Parse GeoPackage binary geometry (GP header + WKB), or raw WKB without the
 /// `GP` magic.
@@ -124,10 +122,11 @@ pub fn read_geopackage(
         .filter_map(|r| r.ok())
         .collect();
 
-    Ok(FeatureCollection::new(
-        features,
-        read_crs(&conn, &table_name),
-    ))
+    let crs = read_crs(&conn, &table_name).map_err(|message| PipelineError::Source {
+        name: "geopackage".into(),
+        message: format!("layer '{table_name}': {message}"),
+    })?;
+    Ok(FeatureCollection::new(features, crs))
 }
 
 /// Map a SQLite cell to a property value. GeoPackage stores attributes with the
@@ -142,25 +141,35 @@ fn sql_to_value(cell: ValueRef<'_>) -> Value {
     }
 }
 
-/// Look up the layer's CRS as an `EPSG:<code>` string via gpkg_contents.
-fn read_crs(conn: &Connection, table: &str) -> Option<String> {
-    let srs_id: i64 = conn
-        .query_row(
-            "SELECT srs_id FROM gpkg_contents WHERE table_name=?1",
-            [table],
-            |row| row.get(0),
-        )
-        .ok()?;
-
-    let (organization, code): (String, i64) = conn
-        .query_row(
-            "SELECT organization, organization_coordsys_id FROM gpkg_spatial_ref_sys WHERE srs_id=?1",
-            [srs_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .ok()?;
-
-    (code > 0).then(|| format!("{}:{code}", organization.to_uppercase()))
+fn read_crs(conn: &Connection, table: &str) -> Result<Option<Crs>, String> {
+    let Ok(srs_id) = conn.query_row(
+        "SELECT srs_id FROM gpkg_contents WHERE table_name=?1",
+        [table],
+        |row| row.get::<_, i64>(0),
+    ) else {
+        return Ok(None);
+    };
+    // gdal's GetSpatialRef gives srs_id 0 and -1 the undefined geographic and cartesian crs
+    if srs_id == 0 || srs_id == -1 {
+        return Ok(None);
+    }
+    let Ok((organization, code, definition)) = conn.query_row(
+        "SELECT organization, organization_coordsys_id, definition FROM gpkg_spatial_ref_sys WHERE srs_id=?1",
+        [srs_id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)),
+    ) else {
+        return Ok(None);
+    };
+    // gdal's GetSpatialRef takes the epsg code only where it equals the srs_id, else the definition
+    if organization.eq_ignore_ascii_case("EPSG")
+        && code == srs_id
+        && let Ok(code) = u32::try_from(code)
+    {
+        return Crs::from_epsg(code).map(Some).map_err(|e| e.to_string());
+    }
+    Crs::parse(&definition)
+        .map(Some)
+        .map_err(|e| format!("srs_id {srs_id}: {e}"))
 }
 
 // table and column names are formatted into SQL inside double quotes
@@ -193,7 +202,6 @@ pub fn write_geopackage(
     fc: &FeatureCollection,
     table: &str,
 ) -> Result<(), PipelineError> {
-    let crs = epsg_crs(&fc.crs).map_err(sink_err)?;
     let features = fc
         .features
         .iter()
@@ -201,7 +209,8 @@ pub fn write_geopackage(
         .map(|(id, feature)| vector_feature(id as u64, feature))
         .collect::<Result<Vec<_>, _>>()?;
     crate::formats::create_parent_dir(path).map_err(sink_err)?;
-    geoplumb::elements::write_geopackage(path, table, &features, crs).map_err(sink_err)
+    geoplumb::elements::write_geopackage(path, table, &features, &fc.crs_or_wgs84())
+        .map_err(sink_err)
 }
 
 fn vector_feature(id: u64, feature: &Feature) -> Result<VectorFeature, PipelineError> {

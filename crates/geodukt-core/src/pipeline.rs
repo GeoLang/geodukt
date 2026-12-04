@@ -222,7 +222,10 @@ mod tests {
                 geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
                 properties: HashMap::from([("id".into(), Value::Integer(1))]),
             }];
-            Ok(FeatureCollection::new(features, Some("EPSG:4326".into())))
+            Ok(FeatureCollection::new(
+                features,
+                Some(geoplumb::Crs::wgs84()),
+            ))
         }
     }
 

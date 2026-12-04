@@ -427,9 +427,8 @@ dependencies = [
 
 [[package]]
 name = "copc-core"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202b8bbfe2e572eb4db38b5ba78b0c5ae7ecfdf89e3d694c3ddf15cb77ffa8c9"
+version = "0.10.0"
+source = "git+https://github.com/GeoLang/copc-rust.git?branch=wkt-crs#d3157279d8c2673c545d28b5125f8e7ec2ae4d88"
 dependencies = [
  "las",
  "thiserror 2.0.21",
@@ -437,9 +436,8 @@ dependencies = [
 
 [[package]]
 name = "copc-reader"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e99790fb79c73248d91e3b12932ad8e5af34e4893042fa7a2ec1fb7001b5ac0f"
+version = "0.10.0"
+source = "git+https://github.com/GeoLang/copc-rust.git?branch=wkt-crs#d3157279d8c2673c545d28b5125f8e7ec2ae4d88"
 dependencies = [
  "byteorder",
  "copc-core",
@@ -974,7 +972,7 @@ dependencies = [
 [[package]]
 name = "geoplumb"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#82baf969302be7776a331708697c1033deaed354"
+source = "git+https://github.com/GeoLang/geoplumb.git?branch=master#b013f90a0db37ab4cb68dba3133f0826cb1dd975"
 dependencies = [
  "base64",
  "copc-core",
@@ -1005,19 +1003,6 @@ dependencies = [
 name = "geotiff-reader"
 version = "0.1.0"
 source = "git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09#34b82a5b7ca6157de261cb46dcb6389613ab0a09"
-dependencies = [
- "flate2",
- "image-webp",
- "ruzstd",
- "thiserror 2.0.21",
- "weezl",
- "zune-jpeg",
-]
-
-[[package]]
-name = "geotiff-reader"
-version = "0.1.0"
-source = "git+https://github.com/GeoLang/geotiff-reader?rev=743a653d37aa04699984b32018cdecb4d695da4e#743a653d37aa04699984b32018cdecb4d695da4e"
 dependencies = [
  "flate2",
  "image-webp",
@@ -1476,9 +1461,9 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
 name = "jiff"
-version = "1.0.3"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core",
  "jiff-static",
@@ -1492,18 +1477,18 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.0.2"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "jiff-static"
-version = "1.0.3"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
 dependencies = [
  "jiff-core",
  "proc-macro2",
@@ -2098,9 +2083,9 @@ dependencies = [
 [[package]]
 name = "projicio-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#0fa55cac1413e29d3adc519393e504734dbcc49a"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#6171a53bece2b3065ae929fe7c1a31cd8ca4a5c6"
 dependencies = [
- "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=34b82a5b7ca6157de261cb46dcb6389613ab0a09)",
+ "geotiff-reader",
  "projicio-epsg-format",
  "serde_json",
  "thiserror 2.0.21",
@@ -2109,7 +2094,7 @@ dependencies = [
 [[package]]
 name = "projicio-epsg-format"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/projicio.git?branch=master#0fa55cac1413e29d3adc519393e504734dbcc49a"
+source = "git+https://github.com/GeoLang/projicio.git?branch=master#6171a53bece2b3065ae929fe7c1a31cd8ca4a5c6"
 
 [[package]]
 name = "quick-error"
@@ -2828,10 +2813,10 @@ dependencies = [
 [[package]]
 name = "terrano-core"
 version = "0.3.0"
-source = "git+https://github.com/GeoLang/terrano.git?branch=master#be64bede2d5ab4d334473fb0289a3bcf2df3f186"
+source = "git+https://github.com/GeoLang/terrano.git?branch=master#c814f8e3d5f69304e0dbdc832b846a476d46a18b"
 dependencies = [
  "flate2",
- "geotiff-reader 0.1.0 (git+https://github.com/GeoLang/geotiff-reader?rev=743a653d37aa04699984b32018cdecb4d695da4e)",
+ "geotiff-reader",
  "thiserror 2.0.21",
 ]
 
@@ -3008,7 +2993,7 @@ checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 [[package]]
 name = "topoi-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/topoi.git?branch=master#c4fc58f0d911483398977e0268ee4acce2ad71c6"
+source = "git+https://github.com/GeoLang/topoi.git?branch=master#4cece0a7e48e912120c571d8efdc0d2104f3071a"
 dependencies = [
  "i_overlay",
  "serde",

@@ -29,7 +29,7 @@ struct EngineRun {
     nodes: HashMap<String, NodeId>,
     /// the source extent, which none of the mappable operations grows
     extent: Bbox,
-    crs: Option<String>,
+    crs: Option<Crs>,
 }
 
 /// Which nodes of a run go on the engine, and the engines holding them.
@@ -93,17 +93,16 @@ impl EngineRouter {
         if !mappable_child {
             return Ok(false);
         }
-        let (Some(code), Some(bounds), Some(collection)) =
-            (crs_code(&fc.crs), extent(fc), engine_collection(fc))
-        else {
+        let (Some(bounds), Some(collection)) = (extent(fc), engine_collection(fc)) else {
             return Ok(false);
         };
 
         let mut graph = Graph::new();
-        let src = VecSrc::new(collection, Crs(code)).map_err(|e| PipelineError::Source {
-            name: source.name.clone(),
-            message: format!("engine source: {e}"),
-        })?;
+        let src =
+            VecSrc::new(collection, fc.crs_or_wgs84()).map_err(|e| PipelineError::Source {
+                name: source.name.clone(),
+                message: format!("engine source: {e}"),
+            })?;
         let root = graph.add_source(Box::new(src));
         let mut nodes = HashMap::from([(source.name.clone(), root)]);
         for node in order {
@@ -313,17 +312,6 @@ pub fn from_json(value: &serde_json::Value) -> Option<Value> {
     })
 }
 
-/// The EPSG code a collection carries. An absent crs is wgs84, and anything
-/// that is not `EPSG:<code>` keeps the collection off the engine.
-pub fn crs_code(crs: &Option<String>) -> Option<u32> {
-    let Some(crs) = crs else { return Some(4326) };
-    let (authority, code) = crs.split_once(':')?;
-    if !authority.eq_ignore_ascii_case("EPSG") {
-        return None;
-    }
-    code.parse().ok()
-}
-
 /// Bounds of the whole collection. None when it is empty, when a feature
 /// carries no coordinates, or when a coordinate is not finite: a pull would
 /// lose the feature or land it nowhere.
@@ -373,7 +361,7 @@ fn engine_collection(fc: &FeatureCollection) -> Option<topoi_core::geojson::Feat
 fn collection_from(
     chunk: &VectorChunk,
     name: &str,
-    crs: &Option<String>,
+    crs: &Option<Crs>,
 ) -> Result<FeatureCollection, PipelineError> {
     let mut features = Vec::with_capacity(chunk.features.len());
     for f in &chunk.features {
@@ -418,7 +406,7 @@ mod tests {
                 point(1.0, 0.0, "building"),
                 point(2.0, 0.0, "road"),
             ],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         )
     }
 
@@ -588,10 +576,26 @@ equals = 1979-05-27T07:32:00Z
     }
 
     #[test]
-    fn test_an_unparsable_crs_bypasses_the_engine() {
+    fn test_a_crs_without_an_epsg_code_goes_on_the_engine_and_comes_back() {
         let mut fc = collection();
-        fc.crs = Some("urn:ogc:def:crs:OGC:1.3:CRS84".into());
-        assert!(residents(&format!("{FILTER}{SINK}"), &fc).is_empty());
+        let crs = Crs::parse(
+            "+proj=tmerc +lon_0=15.3 +x_0=123456 +k=0.9996 +datum=WGS84 +units=m +type=crs",
+        )
+        .unwrap();
+        assert_eq!(crs.epsg(), None);
+        fc.crs = Some(crs);
+        let manifest = manifest(&format!("{FILTER}{SINK}"));
+        let dag = Dag::from_manifest(&manifest).unwrap();
+        let order = dag.topological_order().unwrap();
+        let mut router = EngineRouter::new(&order, &registry(&["filter"]));
+        let Node::Source(source) = order[0] else {
+            panic!("the source comes first");
+        };
+        assert!(router.admit_source(&order, source, &fc).unwrap());
+
+        let (count, materialized) = router.pull("roads", true).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(materialized.unwrap().crs, fc.crs);
     }
 
     /// the chain runs on the engine as far as the first operation that does

@@ -24,9 +24,10 @@ impl SourceReader for GeoJsonReader {
             message: format!("invalid GeoJSON: {e}"),
         })?;
 
+        // rfc 7946 fixes geojson coordinates to wgs84 lon/lat
         Ok(FeatureCollection::new(
             features_with_geometry(parsed),
-            Some("EPSG:4326".into()),
+            Some(geoplumb::Crs::wgs84()),
         ))
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use geodukt_core::feature::{Feature, FeatureCollection, Value};
+use geodukt_core::feature::{Crs, Feature, FeatureCollection, Value};
 use geodukt_core::geometry::{Coord, FeatureGeometry, Point, Polygon, equals};
 use geodukt_core::manifest::Manifest;
 use geodukt_core::pipeline::Pipeline;
@@ -50,7 +50,7 @@ fn test_geopackage_through_transform_to_geopackage() {
 
     let source = FeatureCollection::new(
         vec![parcel(0.0, "north", 1, 4.0), parcel(10.0, "south", 2, 4.5)],
-        Some("EPSG:4326".into()),
+        Some(Crs::wgs84()),
     );
     write_geopackage(&input, &source, "parcels").unwrap();
 
@@ -84,7 +84,7 @@ layer = "centroids"
 
     let written = read_geopackage(&output, Some("centroids")).unwrap();
     assert_eq!(written.len(), 2);
-    assert_eq!(written.crs.as_deref(), Some("EPSG:4326"));
+    assert_eq!(written.crs, Some(Crs::wgs84()));
 
     // geometry became a centroid point, attributes kept their types
     let by_name = |name: &str| {
@@ -167,8 +167,8 @@ path = "{output}"
             "missing .{ext} sidecar"
         );
     }
-    let written = read_shapefile(&output, &None).unwrap();
-    assert_eq!(written.crs.as_deref(), Some("EPSG:4326"));
+    let written = read_shapefile(&output, None).unwrap();
+    assert_eq!(written.crs, Some(Crs::wgs84()));
     assert_eq!(written.len(), 2);
     assert!(matches!(
         written.features[0].geometry,
@@ -220,11 +220,50 @@ path = "{output}"
     assert_eq!(counts, vec![1, 1]);
 
     let written = read_geopackage(&output, None).unwrap();
-    assert_eq!(written.crs.as_deref(), Some("EPSG:32633"));
+    assert_eq!(written.crs, Some(Crs::from_epsg(32633).unwrap()));
     assert_eq!(
         written.features[0].properties.get("name"),
         Some(&Value::String("pier".into()))
     );
+}
+
+#[test]
+fn test_a_manifest_crs_in_wkt_without_an_epsg_code_reaches_the_written_prj() {
+    let wkt = include_str!("../../geodukt-io/tests/data/custom_tm.prj");
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("sites.shp");
+    let output = dir.path().join("out").join("sites.shp");
+    write_shapefile(
+        &input,
+        &FeatureCollection::new(vec![parcel(123_456.0, "pier", 1, 4.0)], None),
+    )
+    .unwrap();
+
+    let counts = run(&format!(
+        r#"
+[project]
+name = "custom-crs"
+
+[[source]]
+name = "sites"
+format = "shapefile"
+path = "{input}"
+crs = '{wkt}'
+
+[[sink]]
+name = "out"
+input = "sites"
+format = "shapefile"
+path = "{output}"
+"#,
+        input = input.display(),
+        output = output.display()
+    ));
+    assert_eq!(counts, vec![1, 1]);
+
+    let written = read_shapefile(&output, None).unwrap().crs.unwrap();
+    assert_eq!(written.epsg(), None);
+    assert_eq!(written.to_string(), "Custom_TM");
 }
 
 #[test]
@@ -236,7 +275,7 @@ fn test_two_sinks_write_two_layers_into_one_geopackage() {
         &input,
         &FeatureCollection::new(
             vec![parcel(0.0, "north", 1, 4.0), parcel(10.0, "south", 2, 4.5)],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         ),
         "parcels",
     )

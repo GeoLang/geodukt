@@ -469,7 +469,7 @@ mod tests {
                     geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
                     properties: HashMap::from([("id".into(), Value::Integer(1))]),
                 }],
-                Some("EPSG:4326".into()),
+                Some(geoplumb::Crs::wgs84()),
             ))
         }
     }
@@ -565,7 +565,7 @@ path = "b.out"
                         properties: HashMap::from([("id".into(), Value::Integer(1))]),
                     },
                 ],
-                Some("EPSG:4326".into()),
+                Some(geoplumb::Crs::wgs84()),
             ))
         }
     }

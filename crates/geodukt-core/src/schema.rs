@@ -74,7 +74,7 @@ impl DetectedSchema {
             columns,
             geometry_type,
             feature_count,
-            crs: fc.crs.clone(),
+            crs: fc.crs.as_ref().map(ToString::to_string),
         }
     }
 
@@ -207,7 +207,7 @@ mod tests {
                 ]),
             },
         ];
-        FeatureCollection::new(features, Some("EPSG:4326".to_string()))
+        FeatureCollection::new(features, Some(geoplumb::Crs::wgs84()))
     }
 
     #[test]

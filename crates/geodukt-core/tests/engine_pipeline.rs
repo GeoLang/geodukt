@@ -10,6 +10,7 @@ use geodukt_core::feature::{Feature, FeatureCollection, Properties, Value};
 use geodukt_core::geometry::{Coord, FeatureGeometry, Polygon, Ring};
 use geodukt_core::manifest::{Manifest, Sink, Source};
 use geodukt_core::pipeline::{Pipeline, PipelineError, SinkWriter, SourceReader, TransformOp};
+use geoplumb::Crs;
 
 fn square(x: f64, kind: &str) -> Feature {
     Feature {
@@ -41,7 +42,7 @@ impl SourceReader for Reader {
                 square(4.0, "road"),
                 square(6.0, "park"),
             ],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         ))
     }
 }
@@ -165,7 +166,7 @@ path = "out.geojson"
 
     let written = writer.0.lock().unwrap();
     let out = written.get("out").unwrap();
-    assert_eq!(out.crs, Some("EPSG:4326".into()));
+    assert_eq!(out.crs, Some(Crs::wgs84()));
     assert_eq!(out.len(), 2);
     let ns: Vec<Option<&Value>> = out.features.iter().map(|f| f.properties.get("n")).collect();
     assert_eq!(
@@ -315,7 +316,7 @@ impl SourceReader for InvalidReader {
     fn read_source(&self, _source: &Source) -> Result<FeatureCollection, PipelineError> {
         Ok(FeatureCollection::new(
             vec![unclosed_road(), square(2.0, "road")],
-            Some("EPSG:4326".into()),
+            Some(Crs::wgs84()),
         ))
     }
 }

@@ -8,6 +8,7 @@ use geodukt_core::geometry::{
     Ring, equals,
 };
 use geodukt_io::geopackage_io::{read_geopackage, write_geopackage};
+use geoplumb::Crs;
 
 fn ring(coords: &[(f64, f64)]) -> Vec<Coord> {
     coords.iter().map(|(x, y)| Coord::new(*x, *y)).collect()
@@ -105,12 +106,12 @@ fn test_geopackage_preserves_geometry_and_crs() {
                 properties: HashMap::new(),
             },
         ],
-        Some("EPSG:3857".into()),
+        Some(Crs::web_mercator()),
     );
     write_geopackage(&path, &fc, "shapes").unwrap();
 
     let back = read_geopackage(&path, Some("shapes")).unwrap();
-    assert_eq!(back.crs.as_deref(), Some("EPSG:3857"));
+    assert_eq!(back.crs, Some(Crs::web_mercator()));
     assert!(equals(&back.features[0].geometry, &polygon));
     assert!(equals(&back.features[1].geometry, &line));
 }
@@ -151,7 +152,7 @@ fn test_geopackage_preserves_attribute_types() {
     );
     assert_eq!(back.features[1].properties.get("label"), Some(&Value::Null));
     // an absent CRS is written as the EPSG:4326 default the readers produce
-    assert_eq!(back.crs.as_deref(), Some("EPSG:4326"));
+    assert_eq!(back.crs, Some(Crs::wgs84()));
 }
 
 #[test]
@@ -240,17 +241,24 @@ fn test_geopackage_failed_write_keeps_the_previous_file() {
 }
 
 #[test]
-fn test_geopackage_write_refuses_a_crs_that_is_not_an_epsg_code() {
+fn test_geopackage_roundtrips_a_crs_without_an_epsg_code() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("crs.gpkg");
+    let path = dir.path().join("custom.gpkg");
+    let crs = Crs::parse(include_str!("data/custom_tm.prj")).unwrap();
+    assert_eq!(crs.epsg(), None);
     let mut fc = one_point_with("id");
-    fc.crs = Some("urn:ogc:def:crs:OGC:1.3:CRS84".into());
+    fc.crs = Some(crs.clone());
 
-    let error = write_geopackage(&path, &fc, "layer")
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("is not EPSG:<code>"), "{error}");
-    assert!(!path.exists());
+    write_geopackage(&path, &fc, "layer").unwrap();
+
+    let back = read_geopackage(&path, Some("layer")).unwrap().crs.unwrap();
+    assert_eq!(back.epsg(), None);
+    assert_eq!(back.to_string(), "Custom_TM");
+    let (written, read) = (crs.projicio().unwrap(), back.projicio().unwrap());
+    assert!(
+        written.is_equivalent_to(&read, projicio_core::iso19111::Criterion::Equivalent),
+        "{written:?} read back as {read:?}"
+    );
 }
 
 #[test]

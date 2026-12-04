@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use geodukt_core::feature::{Feature, FeatureCollection};
 use geodukt_core::geometry::{Coord, FeatureGeometry, try_map_coords};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
+use geoplumb::Crs;
 use projicio_core::{Coord3d, Transform};
 
 /// Reproject operation: transforms coordinates from one CRS to another.
@@ -16,18 +17,26 @@ impl TransformOp for ReprojectTransform {
         input: &FeatureCollection,
         params: &HashMap<String, toml::Value>,
     ) -> Result<FeatureCollection, PipelineError> {
-        let from_crs = params
+        let parse = |text: &str| {
+            Crs::parse(text).map_err(|e| PipelineError::Transform {
+                name: "reproject".into(),
+                message: e.to_string(),
+            })
+        };
+        let from_crs = match params
             .get("from_crs")
             .and_then(|v: &toml::Value| v.as_str())
-            .or(input.crs.as_deref())
-            .unwrap_or("EPSG:4326");
+        {
+            Some(text) => parse(text)?,
+            None => input.crs_or_wgs84(),
+        };
+        let to_crs = parse(crate::params::string(params, "reproject", "to_crs")?)?;
 
-        let to_crs = crate::params::string(params, "reproject", "to_crs")?;
-
-        let transform = Transform::new(from_crs, to_crs).map_err(|e| PipelineError::Transform {
-            name: "reproject".into(),
-            message: format!("failed to create projection: {e}"),
-        })?;
+        let transform = Transform::new(&from_crs.transform_input(), &to_crs.transform_input())
+            .map_err(|e| PipelineError::Transform {
+                name: "reproject".into(),
+                message: format!("failed to create projection: {e}"),
+            })?;
 
         let features = input
             .features
@@ -40,7 +49,7 @@ impl TransformOp for ReprojectTransform {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
-        Ok(FeatureCollection::new(features, Some(to_crs.to_string())))
+        Ok(FeatureCollection::new(features, Some(to_crs)))
     }
 
     fn preserves_feature_order(&self) -> bool {
@@ -74,14 +83,14 @@ mod tests {
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::new(),
         }];
-        let fc = FeatureCollection::new(features, Some("EPSG:4326".into()));
+        let fc = FeatureCollection::new(features, Some(Crs::wgs84()));
         let params = HashMap::from([
             ("from_crs".into(), toml::Value::String("EPSG:4326".into())),
             ("to_crs".into(), toml::Value::String("EPSG:3857".into())),
         ]);
 
         let result = ReprojectTransform.apply(&fc, &params).unwrap();
-        assert_eq!(result.crs, Some("EPSG:3857".into()));
+        assert_eq!(result.crs, Some(Crs::web_mercator()));
         assert_eq!(result.len(), 1);
         // Origin in 4326 maps to origin in 3857
         if let FeatureGeometry::Point(p) = &result.features[0].geometry {
@@ -97,7 +106,7 @@ mod tests {
             geometry: FeatureGeometry::Point(Point::new(2.35, 48.85)),
             properties: HashMap::new(),
         }];
-        let fc = FeatureCollection::new(features, Some("EPSG:4267".into()));
+        let fc = FeatureCollection::new(features, Some(Crs::from_epsg(4267).unwrap()));
         let params = HashMap::from([("to_crs".into(), toml::Value::String("EPSG:4326".into()))]);
 
         let result = ReprojectTransform.apply(&fc, &params).unwrap();
@@ -118,7 +127,7 @@ mod tests {
             geometry: FeatureGeometry::Point(Point::new(0.0, 91.0)),
             properties: HashMap::new(),
         }];
-        let fc = FeatureCollection::new(features, Some("EPSG:4326".into()));
+        let fc = FeatureCollection::new(features, Some(Crs::wgs84()));
         let params = HashMap::from([("to_crs".into(), toml::Value::String("EPSG:3857".into()))]);
 
         let err = ReprojectTransform.apply(&fc, &params).unwrap_err();

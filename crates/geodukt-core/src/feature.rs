@@ -1,5 +1,6 @@
 //! Feature representation — the unit of data flowing through the pipeline.
 
+pub use geoplumb::Crs;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -30,12 +31,16 @@ pub enum Value {
 #[derive(Debug, Clone)]
 pub struct FeatureCollection {
     pub features: Vec<Feature>,
-    pub crs: Option<String>,
+    pub crs: Option<Crs>,
 }
 
 impl FeatureCollection {
-    pub fn new(features: Vec<Feature>, crs: Option<String>) -> Self {
+    pub fn new(features: Vec<Feature>, crs: Option<Crs>) -> Self {
         Self { features, crs }
+    }
+
+    pub fn crs_or_wgs84(&self) -> Crs {
+        self.crs.clone().unwrap_or_else(Crs::wgs84)
     }
 
     pub fn empty() -> Self {
@@ -65,9 +70,9 @@ mod tests {
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([("name".into(), Value::String("test".into()))]),
         };
-        let fc = FeatureCollection::new(vec![f], Some("EPSG:4326".into()));
+        let fc = FeatureCollection::new(vec![f], Some(Crs::web_mercator()));
         assert_eq!(fc.len(), 1);
         assert!(!fc.is_empty());
-        assert_eq!(fc.crs, Some("EPSG:4326".into()));
+        assert_eq!(fc.crs, Some(Crs::web_mercator()));
     }
 }
