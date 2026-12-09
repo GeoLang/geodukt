@@ -8,7 +8,7 @@ license.workspace = true
 geodukt-core = { path = "../geodukt-core" }
 geoplumb = { git = "https://github.com/GeoLang/geoplumb.git", branch = "master" }
 topoi-core = { git = "https://github.com/GeoLang/topoi.git", branch = "master" }
-projicio-core = { git = "https://github.com/GeoLang/projicio.git", branch = "master" }
+projicio-core = "0.2.1"
 serde_json = "1"
 toml = "1.1"
 thiserror = "2"
