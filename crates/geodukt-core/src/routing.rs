@@ -185,15 +185,37 @@ impl EngineRouter {
     }
 }
 
+fn equality_clause(field: &str, equals: &toml::Value) -> Option<String> {
+    let field = format!("\"{}\"", field.replace('"', "\"\""));
+    Some(match equals {
+        // ogr sql's LIKE matches case, and its = ignores case
+        toml::Value::String(text) => {
+            let pattern = text
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+                .replace('\'', "''");
+            format!("{field} LIKE '{pattern}' ESCAPE '\\'")
+        }
+        toml::Value::Integer(number) => format!("{field} = {number}"),
+        toml::Value::Float(number) if number.is_finite() => format!("{field} = {number:?}"),
+        toml::Value::Boolean(flag) => format!("{field} = {}", u8::from(*flag)),
+        _ => return None,
+    })
+}
+
 /// The element an operation maps to, when the engine can run it with these
 /// parameters. Anything else keeps the transform, and everything under it, on
 /// the [`crate::pipeline::TransformOp`] path.
 fn element(t: &Transform) -> Option<Box<dyn Element>> {
     match t.operation.as_str() {
-        "filter" => Some(Box::new(VecFilter::new(
-            t.params.get("field")?.as_str()?,
-            scalar(t.params.get("equals")?)?,
-        ))),
+        "filter" => {
+            let clause =
+                equality_clause(t.params.get("field")?.as_str()?, t.params.get("equals")?)?;
+            let filter = VecFilter::new(&clause)
+                .expect("a quoted field compared with a literal parses as a where clause");
+            Some(Box::new(filter))
+        }
         "schema_map" => Some(Box::new(schema(t)?)),
         "clip" => Some(Box::new(clip(t)?)),
         "expression" => Some(Box::new(expression(t)?)),
@@ -237,7 +259,12 @@ fn schema(t: &Transform) -> Option<VecSchema> {
             .collect::<Option<HashMap<String, serde_json::Value>>>()?,
         None => HashMap::new(),
     };
-    Some(VecSchema { rename, drop, add })
+    Some(VecSchema {
+        select: None,
+        rename,
+        drop,
+        add,
+    })
 }
 
 fn expression(t: &Transform) -> Option<VecExpression> {
@@ -711,27 +738,55 @@ expressions = {expressions}
         }
     }
 
-    #[test]
-    fn test_a_filter_pull_counts_and_keeps_only_the_matches() {
-        let manifest = manifest(&format!("{FILTER}{SINK}"));
+    fn filtered_kinds(filter: &str, fc: &FeatureCollection) -> (usize, Vec<String>) {
+        let manifest = manifest(&format!("{filter}{SINK}"));
         let dag = Dag::from_manifest(&manifest).unwrap();
         let order = dag.topological_order().unwrap();
         let mut router = EngineRouter::new(&order, &registry(&["filter"]));
         let Node::Source(source) = order[0] else {
             panic!("the source comes first");
         };
-        router.admit_source(&order, source, &collection()).unwrap();
+        router.admit_source(&order, source, fc).unwrap();
 
         assert!(router.feeds_off_engine(&order, "roads"), "a sink reads it");
         let (count, materialized) = router.pull("roads", true).unwrap();
-        assert_eq!(count, 2);
-        let back = materialized.unwrap();
-        assert_eq!(back.len(), 2);
-        for f in &back.features {
-            assert_eq!(
-                f.properties.get("kind"),
-                Some(&Value::String("road".into()))
+        let kinds = materialized
+            .unwrap()
+            .features
+            .iter()
+            .map(|f| match f.properties.get("kind") {
+                Some(Value::String(kind)) => kind.clone(),
+                other => panic!("kind is {other:?}"),
+            })
+            .collect();
+        (count, kinds)
+    }
+
+    #[test]
+    fn test_a_filter_pull_counts_and_keeps_only_the_matches() {
+        assert_eq!(
+            filtered_kinds(FILTER, &collection()),
+            (2, vec!["road".to_string(), "road".to_string()])
+        );
+    }
+
+    #[test]
+    fn test_a_filter_pull_matches_strings_exactly() {
+        let kinds = ["road", "Road", "ro_d", "r%", "it's"];
+        let fc = FeatureCollection::new(
+            kinds
+                .iter()
+                .enumerate()
+                .map(|(x, kind)| point(x as f64, 0.0, kind))
+                .collect(),
+            Some(Crs::wgs84()),
+        );
+        for kind in kinds {
+            let filter = format!(
+                "[[transform]]\nname = \"roads\"\ninput = \"input\"\noperation = \"filter\"\nfield = \"kind\"\nequals = {}\n",
+                toml::Value::String(kind.to_string())
             );
+            assert_eq!(filtered_kinds(&filter, &fc), (1, vec![kind.to_string()]));
         }
     }
 

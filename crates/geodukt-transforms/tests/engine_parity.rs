@@ -465,7 +465,7 @@ fn reprojected_by_geoplumb(from: &Crs, point: Coord) -> Coord {
     };
     let mut reproject = Reproject::new(Crs::wgs84());
     reproject
-        .configure(&caps(from.clone()), &caps(Crs::wgs84()))
+        .configure(&caps(from.clone()), None, &caps(Crs::wgs84()))
         .unwrap();
     let input = Chunk::Vector(VectorChunk::new(
         vec![VectorFeature {
