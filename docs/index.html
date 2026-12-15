@@ -1,262 +1,92 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Geodukt: Declarative Geospatial ETL</title>
-    <style>
-        :root {
-            --primary: #7c3aed;
-            --primary-light: #a78bfa;
-            --bg: #0f172a;
-            --surface: #1e293b;
-            --text: #e2e8f0;
-            --text-muted: #94a3b8;
-            --code-bg: #1a1033;
-        }
-
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            line-height: 1.6;
-        }
-
-        .hero {
-            text-align: center;
-            padding: 6rem 2rem 4rem;
-            background: linear-gradient(135deg, var(--bg) 0%, #1a1033 100%);
-        }
-
-        .hero h1 {
-            font-size: 4rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, var(--primary-light), #f472b6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-            margin-bottom: 1rem;
-        }
-
-        .hero .subtitle {
-            font-size: 1.4rem;
-            color: var(--text-muted);
-            max-width: 700px;
-            margin: 0 auto 2rem;
-        }
-
-        .badges {
-            display: flex;
-            gap: 0.5rem;
-            justify-content: center;
-            flex-wrap: wrap;
-        }
-
-        .badge {
-            display: inline-block;
-            padding: 0.3rem 0.8rem;
-            border-radius: 4px;
-            font-size: 0.85rem;
-            font-weight: 600;
-            background: var(--code-bg);
-            color: var(--primary-light);
-            border: 1px solid var(--primary);
-        }
-
-        .container {
-            max-width: 1000px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-
-        section { margin: 4rem 0; }
-
-        h2 {
-            font-size: 2rem;
-            margin-bottom: 1.5rem;
-            color: var(--primary-light);
-        }
-
-        .features {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 1.5rem;
-        }
-
-        .feature-card {
-            background: var(--surface);
-            border-radius: 8px;
-            padding: 1.5rem;
-            border: 1px solid #334155;
-        }
-
-        .feature-card h3 {
-            font-size: 1.1rem;
-            margin-bottom: 0.5rem;
-            color: var(--text);
-        }
-
-        .feature-card p {
-            color: var(--text-muted);
-            font-size: 0.95rem;
-        }
-
-        pre {
-            background: var(--code-bg);
-            border-radius: 8px;
-            padding: 1.5rem;
-            overflow-x: auto;
-            font-size: 0.9rem;
-            border: 1px solid #334155;
-            margin: 1rem 0;
-        }
-
-        code { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 1rem 0;
-            font-size: 0.95rem;
-        }
-
-        th, td {
-            text-align: left;
-            padding: 0.6rem 0.8rem;
-            border-bottom: 1px solid #334155;
-        }
-
-        th { color: var(--primary-light); }
-        td { color: var(--text-muted); }
-
-        .cta {
-            text-align: center;
-            margin: 4rem 0;
-        }
-
-        .cta a {
-            display: inline-block;
-            padding: 0.8rem 2rem;
-            background: var(--primary);
-            color: white;
-            text-decoration: none;
-            border-radius: 6px;
-            font-weight: 600;
-            margin: 0 0.5rem;
-            transition: background 0.2s;
-        }
-
-        .cta a:hover {
-            background: var(--primary-light);
-            color: #0f172a;
-        }
-
-        .pipeline-example {
-            background: var(--surface);
-            border-radius: 8px;
-            padding: 2rem;
-            border: 1px solid #334155;
-        }
-
-        .architecture {
-            background: var(--surface);
-            border-radius: 8px;
-            padding: 2rem;
-            text-align: center;
-            border: 1px solid #334155;
-        }
-
-        .architecture pre {
-            display: inline-block;
-            text-align: left;
-            background: transparent;
-            border: none;
-            padding: 0;
-        }
-
-        footer {
-            text-align: center;
-            padding: 2rem;
-            color: var(--text-muted);
-            border-top: 1px solid #334155;
-        }
-
-        footer a {
-            color: var(--primary-light);
-            text-decoration: none;
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geodukt: Declarative Geospatial ETL</title>
+<meta name="description" content="Define a DAG of ten spatial transforms in one TOML file. Geodukt works out the
+            order, runs the graph wave by wave, and writes each sink as GeoJSON, GeoPackage,
+            Shapefile or CSV.">
+<link rel="stylesheet" href="/assets/geolang-pages.css">
 </head>
 <body>
-    <div class="hero">
-        <h1>Geodukt</h1>
-        <p class="subtitle">
-            Define a DAG of ten spatial transforms in one TOML file. Geodukt works out the
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+    <nav class="site-nav container" aria-label="Main">
+        <a class="site-brand" href="./">Geodukt</a>
+        <div class="nav-links">
+            <a href="/#projects">All projects</a>
+            <a href="#example">Example</a>
+            <a href="#quickstart">Quick start</a>
+            <a class="nav-source" href="https://github.com/GeoLang/geodukt">GitHub</a>
+        </div>
+    </nav>
+</header>
+
+<main id="main">
+<section class="hero">
+    <div class="hero-content container">
+        <h1><span>Geodukt</span></h1>
+        <p class="hero-sub">Define a DAG of ten spatial transforms in one TOML file. Geodukt works out the
             order, runs the graph wave by wave, and writes each sink as GeoJSON, GeoPackage,
-            Shapefile or CSV.
-        </p>
-        <div class="badges">
-            <span class="badge">Rust</span>
-            <span class="badge">DAG Engine</span>
-            <span class="badge">Declarative TOML</span>
-            <span class="badge">GeoJSON / GeoPackage / Shapefile / CSV</span>
-            <span class="badge">Built-in Transforms</span>
-            <span class="badge">AGPL-3.0-or-later</span>
+            Shapefile or CSV.</p>
+        <div class="hero-actions">
+            <a class="btn btn-accent" href="#quickstart">Quick start</a>
+            <a class="btn" href="./api/">Rust docs</a>
         </div>
     </div>
+</section>
 
-    <div class="container">
-        <section>
-            <h2>Features</h2>
-            <div class="features">
-                <div class="feature-card">
-                    <h3>Declarative Pipelines</h3>
-                    <p>Define sources, transforms, and sinks in TOML. The file says what the pipeline is, not the order to run it in.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>DAG Execution</h3>
-                    <p>Automatic dependency resolution. Detect cycles, validate references, then execute wave by wave, with the sources and local work inside a wave running concurrently under rayon. A source whose next steps are <code>filter</code>, <code>schema_map</code> or <code>clip</code> runs those on geoplumb instead, and the features come back at the first step geoplumb cannot run. Feature counts per step are the same on either path.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Spatial Transforms</h3>
-                    <p>Buffer, centroid, filter, clip, reproject, simplify, dissolve, expression, schema map, spatial join. The operation registry is a fixed built-in set: a manifest cannot name an operation outside it.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Multi-Format I/O</h3>
-                    <p>Pipeline sources and sinks read and write GeoJSON, GeoPackage, Shapefile, and CSV. CSV carries point geometry only, as lon/lat columns.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>CLI Tool</h3>
-                    <p><code>geodukt run</code>, <code>validate</code>, <code>graph</code>, <code>init</code>, <code>serve</code>, <code>docs</code>, <code>diff</code>. <code>validate</code> checks the graph and the required parameters without reading any data.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Trait-Based Internals</h3>
-                    <p>TransformOp, SourceReader and SinkWriter are public traits, so Rust code embedding the crates can assemble its own registry. Neither the CLI nor the server does: both build the default registry unconditionally, so a custom operation is not reachable from a manifest or the REST API.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Project Flags</h3>
-                    <p>Three switches on <code>[project]</code>. <code>incremental</code> hashes the sources and skips a run when none of them changed, <code>lineage</code> writes <code>.geodukt/lineage.json</code> after a run that finished, and <code>quality</code> fails a transform whose output holds invalid geometries.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Validation First</h3>
-                    <p><code>/validate</code> and <code>geodukt validate</code> reject cycles, unknown inputs, duplicate names and missing required parameters before anything runs.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Execution Reports</h3>
-                    <p>A run record carries the feature count and status of every step, including the ones a failed run never reached.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>No PROJ, GEOS or GDAL</h3>
-                    <p>Geometry comes from <a href="https://github.com/GeoLang/topoi">topoi</a> and coordinate transforms from <a href="https://github.com/GeoLang/projicio">projicio</a>. The build still needs a C toolchain for the bundled SQLite.</p>
-                </div>
-            </div>
-        </section>
+<section><div class="container">
+<h2>Features</h2>
+<div class="features">
+<div class="feature-card">
+<h3>Declarative Pipelines</h3>
+<p>Define sources, transforms, and sinks in TOML. The file says what the pipeline is, not the order to run it in.</p>
+</div>
+<div class="feature-card">
+<h3>DAG Execution</h3>
+<p>Geodukt detects cycles and validates references, then runs each wave's sources and local steps concurrently with Rayon.</p>
+<p>Geoplumb runs consecutive <code>filter</code>, <code>schema_map</code>, and <code>clip</code> steps directly after a source. The first unsupported step returns processing to Geodukt. Per-step feature counts match on both paths.</p>
+</div>
+<div class="feature-card">
+<h3>Spatial Transforms</h3>
+<p>Buffer, centroid, filter, clip, reproject, simplify, dissolve, expression, schema map, spatial join. The operation registry is a fixed built-in set: a manifest cannot name an operation outside it.</p>
+</div>
+<div class="feature-card">
+<h3>Multi-Format I/O</h3>
+<p>Pipeline sources and sinks read and write GeoJSON, GeoPackage, Shapefile, and CSV. CSV carries point geometry only, as lon/lat columns.</p>
+</div>
+<div class="feature-card">
+<h3>CLI Tool</h3>
+<p><code>geodukt run</code>, <code>validate</code>, <code>graph</code>, <code>init</code>, <code>serve</code>, <code>docs</code>, <code>diff</code>. <code>validate</code> checks the graph and the required parameters without reading any data.</p>
+</div>
+<div class="feature-card">
+<h3>Trait-Based Internals</h3>
+<p>TransformOp, SourceReader and SinkWriter are public traits, so Rust code embedding the crates can assemble its own registry. Neither the CLI nor the server does: both build the default registry unconditionally, so a custom operation is not reachable from a manifest or the REST API.</p>
+</div>
+<div class="feature-card">
+<h3>Project Flags</h3>
+<p>Three switches on <code>[project]</code>. <code>incremental</code> hashes the sources and skips a run when none of them changed, <code>lineage</code> writes <code>.geodukt/lineage.json</code> after a run that finished, and <code>quality</code> fails a transform whose output holds invalid geometries.</p>
+</div>
+<div class="feature-card">
+<h3>Validation First</h3>
+<p><code>/validate</code> and <code>geodukt validate</code> reject cycles, unknown inputs, duplicate names and missing required parameters before anything runs.</p>
+</div>
+<div class="feature-card">
+<h3>Execution Reports</h3>
+<p>A run record carries the feature count and status of every step, including the ones a failed run never reached.</p>
+</div>
+<div class="feature-card">
+<h3>No PROJ, GEOS or GDAL</h3>
+<p>Geometry comes from <a href="https://github.com/GeoLang/topoi">topoi</a> and coordinate transforms from <a href="https://github.com/GeoLang/projicio">projicio</a>. The build still needs a C toolchain for the bundled SQLite.</p>
+</div>
+</div>
+</div></section>
 
-        <section>
-            <h2>Pipeline Example</h2>
-            <div class="pipeline-example">
+<section id="example"><div class="container">
+<h2>Pipeline Example</h2>
+<div class="pipeline-example">
 <pre><code># geodukt.toml
 [project]
 name = "city-analysis"
@@ -284,11 +114,11 @@ name = "output"
 input = "centroids"
 format = "geojson"
 path = "output/commercial_centroids.geojson"</code></pre>
-            </div>
-        </section>
+</div>
+</div></section>
 
-        <section>
-            <h2>Quick Start</h2>
+<section id="quickstart"><div class="container">
+<h2>Quick Start</h2>
 <pre><code># Create my-pipeline/ with geodukt.toml, data/ and output/
 geodukt init my-pipeline
 cd my-pipeline
@@ -306,28 +136,28 @@ geodukt graph
 
 # Serve the REST API
 geodukt serve --bind 127.0.0.1:8080</code></pre>
-            <p>The <a href="https://github.com/GeoLang/geodukt#quick-start">README example</a> includes a GeoJSON parcel you can paste in and shows the centroid the generated pipeline writes.</p>
-        </section>
+<p>The <a href="https://github.com/GeoLang/geodukt#quick-start">README example</a> includes a GeoJSON parcel you can paste in and shows the centroid the generated pipeline writes.</p>
+</div></section>
 
-        <section>
-            <h2>REST API</h2>
-            <p>
-                <code>geodukt serve</code> exposes the pipeline over HTTP, for a UI or an agent that
+<section><div class="container">
+<h2>REST API</h2>
+<p>
+<code>geodukt serve</code> exposes the pipeline over HTTP, for a UI or an agent that
                 composes manifests and wants to check them before running.
             </p>
-            <table>
-                <tr><th>Method</th><th>Path</th><th>Purpose</th></tr>
-                <tr><td>GET</td><td><code>/health</code></td><td>Liveness and version</td></tr>
-                <tr><td>GET</td><td><code>/operations</code></td><td>Every operation and format a manifest may name</td></tr>
-                <tr><td>POST</td><td><code>/validate</code></td><td>Parse and check a manifest, return the plan, run nothing</td></tr>
-                <tr><td>POST</td><td><code>/run</code></td><td>Execute a manifest and record the attempt, successful or not</td></tr>
-                <tr><td>GET</td><td><code>/runs</code></td><td>The recorded runs the caller may read, including failed ones</td></tr>
-                <tr><td>GET</td><td><code>/runs/{id}</code></td><td>One run, including the manifest it ran</td></tr>
-                <tr><td>GET</td><td><code>/gp/catalog</code></td><td>The operations exposed as single tools: buffer, centroid, clip, dissolve, simplify</td></tr>
-                <tr><td>POST</td><td><code>/gp/{tool}</code></td><td>Run one operation over GeoJSON in the request body</td></tr>
-            </table>
-            <p>
-                <code>/operations</code> and <code>/gp/catalog</code> are generated from the tables the
+<div aria-label="REST API" class="table-scroll" role="region" tabindex="0"><table>
+<tr><th>Method</th><th>Path</th><th>Purpose</th></tr>
+<tr><td>GET</td><td><code>/health</code></td><td>Liveness and version</td></tr>
+<tr><td>GET</td><td><code>/operations</code></td><td>Every operation and format a manifest may name</td></tr>
+<tr><td>POST</td><td><code>/validate</code></td><td>Parse and check a manifest, return the plan, run nothing</td></tr>
+<tr><td>POST</td><td><code>/run</code></td><td>Execute a manifest and record the attempt, successful or not</td></tr>
+<tr><td>GET</td><td><code>/runs</code></td><td>The recorded runs the caller may read, including failed ones</td></tr>
+<tr><td>GET</td><td><code>/runs/{id}</code></td><td>One run, including the manifest it ran</td></tr>
+<tr><td>GET</td><td><code>/gp/catalog</code></td><td>The operations exposed as single tools: buffer, centroid, clip, dissolve, simplify</td></tr>
+<tr><td>POST</td><td><code>/gp/{tool}</code></td><td>Run one operation over GeoJSON in the request body</td></tr>
+</table></div>
+<p>
+<code>/operations</code> and <code>/gp/catalog</code> are generated from the tables the
                 engine dispatches on, so the advertised parameter names are the ones the transforms read.
             </p>
 <pre><code># Check a manifest without running it
@@ -344,44 +174,41 @@ curl -X POST localhost:8080/validate \
 
 # A rejected manifest says which part to fix
 {"kind": "graph", "message": "DAG error: unknown input reference: ghost"}</code></pre>
-            <p>
+<p>
                 The <code>kind</code> field is <code>toml</code> (400, not valid TOML or not the manifest
                 schema), <code>graph</code> (422, unknown input, duplicate name, or a cycle),
                 <code>operation</code> (422, an operation that does not exist or a missing required parameter), or
                 <code>format</code> (422, a format geodukt cannot read or write).
             </p>
-            <p>
-                <code>/run</code> records every run that starts and answers with a run record either way, so one
-                shape covers both outcomes. A body that is not a usable manifest is rejected before a run starts and is not recorded. A run that completes is 200 with <code>status</code> set to
-                <code>"Completed"</code>. A run that fails is 422 with <code>status</code> set to
-                <code>{"Failed": "&lt;reason&gt;"}</code>, and the record stays in <code>/runs</code> with
-                the manifest that produced it. 422 rather than 500 because the manifest was sound and it
-                was the work it described that could not be carried out, so retrying it will not help.
-            </p>
-            <p>
-                With <code>PLATFORM_JWT_SECRET</code> set, <code>/run</code> and the <code>/gp/*</code> routes
-                accept a platform JWT with the editor or admin role, or a role-free tool JWT with
-                <code>token_use: "tool"</code> and <code>scope: ["geodukt:run"]</code>. A run records the caller's <code>sub</code>. Marked tool tokens never fall back to a role. An empty or wrong scope array is 403, and a missing or malformed scope claim is 401. 
-                <code>/runs</code> needs a token of any role: an admin reads every caller's runs, every
-                other role reads only its own, scoped tool tokens are 403, and someone else's run is a 404. Unset means no gate,
-                the standalone single-user flow.
-            </p>
-            <p>
+<h3>Run records</h3>
+<p><code>/run</code> records every run that starts. An invalid manifest is rejected before a run record exists.</p>
+<ul>
+<li>A completed run returns 200 with <code>status</code> set to <code>"Completed"</code>.</li>
+<li>A failed run returns 422 with <code>status</code> set to <code>{"Failed": "&lt;reason&gt;"}</code>. The record and manifest stay in <code>/runs</code>.</li>
+</ul>
+<h3>Access to runs</h3>
+<ul>
+<li>Set <code>PLATFORM_JWT_SECRET</code> to require tokens. The standalone single-user flow leaves it unset.</li>
+<li><code>/run</code> and <code>/gp/*</code> accept an editor or admin JWT, or a role-free JWT with <code>token_use: "tool"</code> and <code>scope: ["geodukt:run"]</code>. Each run records the caller's <code>sub</code>.</li>
+<li>Tool tokens get 403 for an empty or wrong scope and 401 for a missing or malformed scope. A role cannot override the scope check.</li>
+<li>Admins can read all runs. Other platform roles can read their own and receive 404 for another caller's run. Scoped tool tokens get 403 from <code>/runs</code>.</li>
+</ul>
+<p>
                 The gate covers <code>/run</code>, <code>/runs</code>, <code>/runs/{id}</code> and every
                 <code>/gp/*</code> route, <code>/gp/catalog</code> included. <code>/health</code>,
                 <code>/operations</code> and <code>/validate</code> are open by design, so a planner or an
                 eval harness can check a manifest without a token.
             </p>
-            <p>
+<p>
                 The run history is a sqlite database. <code>GEODUKT_RUNS_DB</code> names the file, which the
                 server creates if it is not there and needs write access to. Unset means an in-memory
                 database, so a restart starts an empty history.
             </p>
-        </section>
+</div></section>
 
-        <section>
-            <h2>Architecture</h2>
-            <div class="architecture">
+<section><div class="container">
+<h2>Architecture</h2>
+<div class="architecture">
 <pre><code>┌──────────────┐     ┌───────────────────┐     ┌────────────┐
 │  geodukt-io  │────▶│   geodukt-core    │◀────│ geodukt-   │
 │ (read/write) │     │ (DAG + pipeline)  │     │ transforms │
@@ -392,20 +219,21 @@ curl -X POST localhost:8080/validate \
               │  geodukt-cli   │ │ geodukt-server  │
               │ (run/validate) │ │   (REST API)    │
               └────────────────┘ └─────────────────┘</code></pre>
-            </div>
-        </section>
+</div>
+</div></section>
+</main>
 
-        <div class="cta">
-            <a href="https://github.com/GeoLang/geodukt">GitHub</a>
-            <a href="https://github.com/GeoLang/geodukt/blob/master/README.md">Documentation</a>
-            <a href="./api/">API docs</a>
+<footer class="site-footer">
+    <div class="footer-inner container">
+        <div>
+<p>Part of the <a href="/">GeoLang</a> geospatial platform.
+        Licensed under <a href="https://github.com/GeoLang/geodukt/blob/master/LICENSE">AGPL-3.0-or-later</a>.</p>
+<p>© 2026 Grok Image Compression Inc. Licensed under AGPL-3.0-or-later.</p>
+        </div>
+        <div class="footer-links">
+            <a href="/#projects">All projects</a>
         </div>
     </div>
-
-    <footer>
-        <p>Part of the <a href="https://github.com/GeoLang">GeoLang</a> geospatial platform.
-        Licensed under <a href="https://github.com/GeoLang/geodukt/blob/master/LICENSE">AGPL-3.0-or-later</a>.</p>
-        <p>&copy; 2026 Grok Image Compression Inc. Licensed under AGPL-3.0-or-later.</p>
-    </footer>
+</footer>
 </body>
 </html>
