@@ -208,18 +208,18 @@ curl -X POST localhost:8080/validate \
 
 <section><div class="container">
 <h2>Architecture</h2>
-<div class="architecture">
-<pre><code>┌──────────────┐     ┌───────────────────┐     ┌────────────┐
-│  geodukt-io  │────▶│   geodukt-core    │◀────│ geodukt-   │
-│ (read/write) │     │ (DAG + pipeline)  │     │ transforms │
-└──────────────┘     └───────────────────┘     └────────────┘
-                       │              │
-                       ▼              ▼
-              ┌────────────────┐ ┌─────────────────┐
-              │  geodukt-cli   │ │ geodukt-server  │
-              │ (run/validate) │ │   (REST API)    │
-              └────────────────┘ └─────────────────┘</code></pre>
-</div>
+<pre class="text-diagram" tabindex="0" role="region" aria-label="Geodukt architecture diagram"><code>+----------------+     +----------------------+     +--------------------+
+|   geodukt-io   +----&gt;+     geodukt-core     +&lt;----+ geodukt-transforms |
+|  Read / write  |     |   DAG and pipeline   |     |  Transform steps   |
++----------------+     +-----------+----------+     +--------------------+
+                                   |
+                     +-------------+-------------+
+                     |                           |
+                     v                           v
+          +----------+---------+      +----------+---------+
+          |    geodukt-cli     |      |   geodukt-server   |
+          |   Run / validate   |      |      REST API      |
+          +--------------------+      +--------------------+</code></pre>
 </div></section>
 </main>
 
