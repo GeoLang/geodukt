@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore ASCII case.
 
 ### Changed
+- 2026-12-17: projicio-core is 0.7.0 and geoplumb is locked to 0d0d3fc, whose
+  CHANGELOGs list what changed since 0.2.1 and 95fb3ad. serde_json is
+  1.0.157, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
 - 2026-12-04: a CRS without an EPSG code works end to end, on geoplumb
   b013f90. A source `crs`, `from_crs` and `to_crs` take `EPSG:<code>`, WKT,
   PROJJSON or a PROJ string, and a bad one fails the manifest parse. A `.prj`

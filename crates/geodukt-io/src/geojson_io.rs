@@ -59,6 +59,7 @@ impl SinkWriter for GeoJsonWriter {
             .features
             .iter()
             .map(|f| geojson::Feature {
+                id: None,
                 geometry: Some(f.geometry.clone()),
                 properties: f
                     .properties

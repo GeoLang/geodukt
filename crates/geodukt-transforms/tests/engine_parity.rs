@@ -16,7 +16,9 @@ use geodukt_transforms::filter::FilterTransform;
 use geodukt_transforms::reproject::ReprojectTransform;
 use geoplumb::caps::{Caps, ResRange, VectorCaps};
 use geoplumb::elements::Reproject;
-use geoplumb::{Bbox, Chunk, Crs, Transform as Element, VectorChunk, VectorFeature, WindowReq};
+use geoplumb::{
+    Bbox, Chunk, Crs, InputArea, Transform as Element, VectorChunk, VectorFeature, WindowReq,
+};
 
 /// vertices one unit apart along axis-aligned edges, so the collection's
 /// median segment length, and with it the engine's base resolution, is one
@@ -465,7 +467,11 @@ fn reprojected_by_geoplumb(from: &Crs, point: Coord) -> Coord {
     };
     let mut reproject = Reproject::new(Crs::wgs84());
     reproject
-        .configure(&caps(from.clone()), None, &caps(Crs::wgs84()))
+        .configure(
+            &caps(from.clone()),
+            InputArea::default(),
+            &caps(Crs::wgs84()),
+        )
         .unwrap();
     let input = Chunk::Vector(VectorChunk::new(
         vec![VectorFeature {

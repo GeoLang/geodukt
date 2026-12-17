@@ -124,6 +124,7 @@ fn features_to_geojson(fc: &FeatureCollection) -> serde_json::Value {
         .features
         .iter()
         .map(|f| geojson::Feature {
+            id: None,
             geometry: Some(f.geometry.clone()),
             properties: f
                 .properties

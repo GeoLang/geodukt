@@ -375,6 +375,7 @@ fn engine_collection(fc: &FeatureCollection) -> Option<topoi_core::geojson::Feat
                 .map(|(k, v)| Some((k.clone(), to_json(v)?)))
                 .collect::<Option<HashMap<String, serde_json::Value>>>()?;
             Some(topoi_core::geojson::Feature {
+                id: None,
                 geometry: Some(f.geometry.clone()),
                 properties,
             })

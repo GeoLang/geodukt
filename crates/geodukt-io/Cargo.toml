@@ -14,7 +14,7 @@ serde_json = "1"
 thiserror = "2"
 shapefile = "0.6"
 rusqlite = { version = "0.43", features = ["bundled"] }
-projicio-core = "0.2.1"
+projicio-core = "0.7.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
