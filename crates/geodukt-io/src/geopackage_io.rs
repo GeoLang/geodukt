@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use geodukt_core::feature::{Feature, FeatureCollection, Value};
-use geodukt_core::geometry::{FeatureGeometry, Point};
+use geodukt_core::geometry::FeatureGeometry;
 use geodukt_core::pipeline::PipelineError;
 use geodukt_core::routing::to_json;
 use geoplumb::{Crs, VectorFeature};
@@ -13,18 +13,12 @@ use rusqlite::types::ValueRef;
 
 /// Parse GeoPackage binary geometry (GP header + WKB), or raw WKB without the
 /// `GP` magic.
-fn parse_gpkg_geometry(data: &[u8]) -> FeatureGeometry {
-    let geometry = if data.len() < 8 || data[0] != b'G' || data[1] != b'P' {
+fn parse_gpkg_geometry(data: &[u8]) -> Result<FeatureGeometry, topoi_core::Error> {
+    if data.len() < 8 || data[0] != b'G' || data[1] != b'P' {
         topoi_core::read_wkb(data)
     } else {
         topoi_core::read_geopackage_geometry(data)
-    };
-    geometry.unwrap_or_else(|_| origin())
-}
-
-/// What an unreadable blob decodes to, so one bad row does not fail the read.
-fn origin() -> FeatureGeometry {
-    FeatureGeometry::Point(Point::new(0.0, 0.0))
+    }
 }
 
 /// Read features from a GeoPackage file.
@@ -96,31 +90,36 @@ pub fn read_geopackage(
     let col_list: String = columns.iter().map(|c| format!(", \"{c}\"")).collect();
     let query = format!("SELECT \"{geom_col}\"{col_list} FROM \"{table_name}\"");
 
-    let mut stmt = conn.prepare(&query).map_err(|e| PipelineError::Source {
+    let source_error = |message: String| PipelineError::Source {
         name: "geopackage".into(),
-        message: e.to_string(),
-    })?;
+        message,
+    };
+    let sqlite_error = |e: rusqlite::Error| source_error(e.to_string());
+    let mut stmt = conn.prepare(&query).map_err(sqlite_error)?;
+    let mut rows = stmt.query([]).map_err(sqlite_error)?;
+    let mut features = Vec::new();
+    let mut row_number = 0;
+    while let Some(row) = rows.next().map_err(sqlite_error)? {
+        row_number += 1;
+        let geometry = match row.get_ref(0).map_err(sqlite_error)? {
+            ValueRef::Null => continue,
+            ValueRef::Blob(blob) => parse_gpkg_geometry(blob).map_err(|e| e.to_string()),
+            other => Err(format!("{} in place of a geometry", other.data_type())),
+        }
+        .map_err(|message| {
+            source_error(format!("layer '{table_name}' row {row_number}: {message}"))
+        })?;
 
-    let features: Vec<Feature> = stmt
-        .query_map([], |row| {
-            let geom_data: Vec<u8> = row.get(0).unwrap_or_default();
-            let geometry = parse_gpkg_geometry(&geom_data);
-
-            let mut props = HashMap::new();
-            for (i, col) in columns.iter().enumerate() {
-                props.insert(col.clone(), sql_to_value(row.get_ref(i + 1)?));
-            }
-            Ok(Feature {
-                geometry,
-                properties: props,
-            })
-        })
-        .map_err(|e| PipelineError::Source {
-            name: "geopackage".into(),
-            message: e.to_string(),
-        })?
-        .filter_map(|r| r.ok())
-        .collect();
+        let mut properties = HashMap::new();
+        for (i, column) in columns.iter().enumerate() {
+            let cell = row.get_ref(i + 1).map_err(sqlite_error)?;
+            properties.insert(column.clone(), sql_to_value(cell));
+        }
+        features.push(Feature {
+            geometry,
+            properties,
+        });
+    }
 
     let crs = read_crs(&conn, &table_name).map_err(|message| PipelineError::Source {
         name: "geopackage".into(),

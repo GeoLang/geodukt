@@ -136,6 +136,37 @@ pub fn envelope(geom: &FeatureGeometry) -> Option<Envelope> {
     Envelope::from_coords(&coords(geom))
 }
 
+#[derive(Default)]
+pub struct GeometryParts<'a> {
+    pub points: Vec<Coord>,
+    pub lines: Vec<&'a LineString>,
+    pub polygons: Vec<&'a Polygon>,
+}
+
+impl<'a> GeometryParts<'a> {
+    pub fn of(geometry: &'a FeatureGeometry) -> Self {
+        let mut parts = Self::default();
+        parts.add(geometry);
+        parts
+    }
+
+    pub fn add(&mut self, geometry: &'a FeatureGeometry) {
+        match geometry {
+            FeatureGeometry::Point(p) => self.points.push(p.0),
+            FeatureGeometry::MultiPoint(mp) => self.points.extend(mp.points().iter().map(|p| p.0)),
+            FeatureGeometry::LineString(ls) => self.lines.push(ls),
+            FeatureGeometry::MultiLineString(mls) => self.lines.extend(mls.linestrings()),
+            FeatureGeometry::Polygon(p) => self.polygons.push(p),
+            FeatureGeometry::MultiPolygon(mp) => self.polygons.extend(mp.polygons()),
+            FeatureGeometry::GeometryCollection(members) => {
+                for member in members {
+                    self.add(member);
+                }
+            }
+        }
+    }
+}
+
 /// Structural equality. `FeatureGeometry` carries no `PartialEq`, so round trips
 /// through a format compare with this.
 pub fn equals(a: &FeatureGeometry, b: &FeatureGeometry) -> bool {

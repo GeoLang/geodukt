@@ -159,7 +159,7 @@ path = "output/centroids.shp"
 What each format carries:
 
 - **GeoJSON** holds any geometry type and is assumed to be EPSG:4326.
-- **GeoPackage** round-trips geometry, attribute types (integer, float, text, null), and the CRS, as an EPSG code or, for a CRS without one, as the WKT in `gpkg_spatial_ref_sys`. A property key matching `fid` or `geom` in any ASCII case is dropped on write, and keys differing only by ASCII case fail the write. Writes go through [geoplumb](https://github.com/GeoLang/geoplumb), which adds an R-tree index. A collection without a CRS is written as EPSG:4326, and a float that is NaN or infinite fails the write. A boolean column is written as `BOOLEAN` and reads back as 0 or 1, and booleans mixed with numbers in one column are written as text.
+- **GeoPackage** round-trips geometry, attribute types (integer, float, text, null), and the CRS, as an EPSG code or, for a CRS without one, as the WKT in `gpkg_spatial_ref_sys`. A property key matching `fid` or `geom` in any ASCII case is dropped on write, and keys differing only by ASCII case fail the write. Writes go through [geoplumb](https://github.com/GeoLang/geoplumb), which adds an R-tree index. A collection without a CRS is written as EPSG:4326, and a float that is NaN or infinite fails the write. A boolean column is written as `BOOLEAN` and reads back as 0 or 1, and booleans mixed with numbers in one column are written as text. A row with a NULL geometry is skipped on read, and a geometry that cannot be decoded fails the read naming its row.
 - **Shapefile** writes the .shp, .shx and .dbf files, plus a .prj in ESRI WKT1, as GDAL writes it, when the collection has a CRS. The format holds one geometry type per file, attribute names up to 10 bytes and field widths up to 254 bytes. A numeric column that holds a fraction is written with 8 decimal places. A collection that breaks any of those limits fails the run instead of being written with data lost. Reads go through geoplumb: a numeric column holding only whole numbers reads as integers, a logical column as booleans, and text is decoded in the encoding the .cpg or the .dbf header names. A record with a null shape is skipped. A .prj matching no EPSG code reads as a CRS without a code, and a read with neither a source `crs` nor a .prj fails.
 - **CSV** carries point geometry only, as a `lon,lat` pair followed by one column per property. Writing anything but a point fails the run. Reads go through geoplumb and take the first column named `lon`, `longitude` or `x` and the first named `lat`, `latitude` or `y`, in any case. A coordinate that is not a finite number fails the read. CSV stores no types, so a read infers one per cell: a string that looks like a number comes back as a number, `true`/`false` come back as strings, and an empty cell comes back as an empty string rather than null. Headers keep their case.
 
@@ -228,7 +228,16 @@ needs at least one of `rename`, `drop` and `add`.
 
 `spatial_join` copies properties from the features of a second step, named by
 `join`. The DAG treats that step as a second parent, so both inputs run before
-the join. `join_type` is `intersects` by default, or `contains` or `within`.
+the join. `join_type` is `intersects` by default, or `contains` or `within`, and
+anything else fails the step. `contains` and `within` count a line or polygon that
+runs along the edge of the containing polygon as inside, and fail when both
+collections hold lines. Both collections have to be in the same CRS, so put a
+`reproject` before the join when they are not.
+
+`dissolve` unions the polygons of a group and collects its lines and points into
+a multi geometry. A group that mixes them becomes a geometry collection. The
+`group_by` column keeps its value and type, and `count` is the number of features
+in the group.
 
 ### POST /validate
 

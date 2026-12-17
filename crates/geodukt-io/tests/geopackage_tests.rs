@@ -549,6 +549,58 @@ fn test_geopackage_read_skips_reserved_columns_declared_in_another_case() {
     );
 }
 
+fn write_pois(path: &std::path::Path, geometries: &[rusqlite::types::Value]) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
+         CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);
+         INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
+         INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom');
+         CREATE TABLE pois (fid INTEGER PRIMARY KEY, geom BLOB);",
+    )
+    .unwrap();
+    for geometry in geometries {
+        conn.execute("INSERT INTO pois (geom) VALUES (?1)", [geometry])
+            .unwrap();
+    }
+}
+
+fn point_blob() -> rusqlite::types::Value {
+    let point = FeatureGeometry::Point(Point::new(1.0, 2.0));
+    topoi_core::write_geopackage_geometry(&point, 4326).into()
+}
+
+#[test]
+fn test_geopackage_read_skips_a_row_with_a_null_geometry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("null.gpkg");
+    write_pois(&path, &[rusqlite::types::Value::Null, point_blob()]);
+
+    let back = read_geopackage(&path, None).unwrap();
+    assert_eq!(back.len(), 1);
+    assert!(equals(
+        &back.features[0].geometry,
+        &FeatureGeometry::Point(Point::new(1.0, 2.0))
+    ));
+}
+
+#[test]
+fn test_geopackage_read_fails_on_an_unreadable_geometry() {
+    use rusqlite::types::Value as SqlValue;
+    for unreadable in [
+        SqlValue::Blob(b"GP\0\x01".to_vec()),
+        SqlValue::Blob(Vec::new()),
+        SqlValue::Text("POINT (1 2)".into()),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unreadable.gpkg");
+        write_pois(&path, &[point_blob(), unreadable]);
+
+        let error = read_geopackage(&path, None).unwrap_err().to_string();
+        assert!(error.contains("layer 'pois' row 2"), "{error}");
+    }
+}
+
 #[test]
 fn test_geopackage_write_refuses_keys_that_differ_only_by_case() {
     let dir = tempfile::tempdir().unwrap();

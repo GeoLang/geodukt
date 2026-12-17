@@ -25,6 +25,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them with `execute_batch`, so a manifest could run any SQL, `ATTACH` included.
 
 ### Fixed
+- 2026-12-17: `dissolve` unions multipolygons, and collects the lines and points
+  of a group. A `buffer` followed by a `dissolve` gave back the first feature's
+  buffer alone, a group of lines or points gave its first one, and a group with
+  polygons left out its multipolygons.
+- 2026-12-17: `dissolve` on a boolean column put true, false and null in one
+  group named `__null__`. The `group_by` column now keeps its type, where
+  numbers came out as text.
+- 2026-12-17: a GeoPackage row with a NULL geometry is skipped, and one whose
+  geometry cannot be decoded fails the read naming the row. Both were read as a
+  point at 0,0.
+- 2026-12-17: `spatial_join` with `contains` or `within` compares polygons, lines
+  and multipoints, where everything but a point in a polygon matched nothing.
+  Lines inside lines are refused. A join between two CRSs fails, where it matched
+  nothing, and so does an unknown `join_type`, which ran as `intersects`.
 - 2026-11-30: `expression` arithmetic on `$area`, `$length` or
   `$num_vertices`, such as `acres = "$area / 4047"`, computes from the
   geometry, where it used to look up a property named `$area` and write null.

@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use geodukt_core::feature::{Feature, FeatureCollection, Value};
-use geodukt_core::geometry::{FeatureGeometry, MultiPolygon, Polygon};
+use geodukt_core::geometry::{
+    FeatureGeometry, GeometryParts, MultiLineString, MultiPoint, Point, Polygon,
+};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
 use topoi_core::union;
 
@@ -21,35 +23,37 @@ impl TransformOp for DissolveTransform {
             .and_then(|v: &toml::Value| v.as_str())
             .unwrap_or("");
 
-        // Group features by property value
-        let mut groups: HashMap<String, Vec<&Feature>> = HashMap::new();
-        for f in &input.features {
-            let key = if group_by.is_empty() {
-                "__all__".to_string()
+        let mut groups: Vec<(Value, Vec<&Feature>)> = Vec::new();
+        let mut group_indexes: HashMap<String, usize> = HashMap::new();
+        for feature in &input.features {
+            let value = if group_by.is_empty() {
+                Value::Null
             } else {
-                match f.properties.get(group_by) {
-                    Some(Value::String(s)) => s.clone(),
-                    Some(Value::Integer(n)) => n.to_string(),
-                    Some(Value::Float(n)) => n.to_string(),
-                    _ => "__null__".to_string(),
-                }
+                feature
+                    .properties
+                    .get(group_by)
+                    .cloned()
+                    .unwrap_or(Value::Null)
             };
-            groups.entry(key).or_default().push(f);
+            let index = *group_indexes.entry(group_key(&value)).or_insert_with(|| {
+                groups.push((value, Vec::new()));
+                groups.len() - 1
+            });
+            groups[index].1.push(feature);
         }
 
-        let features: Vec<Feature> = groups
+        let features = groups
             .into_iter()
-            .filter_map(|(key, group)| {
-                let merged = merge_geometries(&group)?;
-                let mut props = HashMap::new();
+            .map(|(value, group)| {
+                let mut properties =
+                    HashMap::from([("count".to_string(), Value::Integer(group.len() as i64))]);
                 if !group_by.is_empty() {
-                    props.insert(group_by.to_string(), Value::String(key));
+                    properties.insert(group_by.to_string(), value);
                 }
-                props.insert("count".to_string(), Value::Integer(group.len() as i64));
-                Some(Feature {
-                    geometry: merged,
-                    properties: props,
-                })
+                Feature {
+                    geometry: merge_geometries(&group),
+                    properties,
+                }
             })
             .collect();
 
@@ -57,36 +61,62 @@ impl TransformOp for DissolveTransform {
     }
 }
 
-fn merge_geometries(features: &[&Feature]) -> Option<FeatureGeometry> {
-    let polys: Vec<&Polygon> = features
-        .iter()
-        .filter_map(|f| match &f.geometry {
-            FeatureGeometry::Polygon(p) => Some(p),
-            _ => None,
-        })
-        .collect();
+fn group_key(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Integer(number) => number.to_string(),
+        Value::Float(number) => number.to_string(),
+        Value::String(text) => format!("\"{text}\""),
+    }
+}
 
-    if polys.is_empty() {
-        // For non-polygon features, just return a multi-point/line collection
-        return features.first().map(|f| f.geometry.clone());
+fn merge_geometries(features: &[&Feature]) -> FeatureGeometry {
+    let mut parts = GeometryParts::default();
+    for feature in features {
+        parts.add(&feature.geometry);
     }
 
-    // Union all polygons
-    let mut result = MultiPolygon::new(vec![polys[0].clone()]);
-    for poly in polys.iter().skip(1) {
-        result = union(&result, &MultiPolygon::new(vec![(*poly).clone()]));
+    let mut members = Vec::new();
+    match parts.polygons.as_slice() {
+        [] => {}
+        [single] => members.push(FeatureGeometry::Polygon((*single).clone())),
+        several => members.push(union_of(several)),
+    }
+    match parts.lines.as_slice() {
+        [] => {}
+        [single] => members.push(FeatureGeometry::LineString((*single).clone())),
+        several => members.push(FeatureGeometry::MultiLineString(MultiLineString::new(
+            several.iter().map(|line| (*line).clone()).collect(),
+        ))),
+    }
+    match parts.points.as_slice() {
+        [] => {}
+        [single] => members.push(FeatureGeometry::Point(Point(*single))),
+        several => members.push(FeatureGeometry::MultiPoint(MultiPoint::new(
+            several.iter().copied().map(Point).collect(),
+        ))),
     }
 
-    match result.polygons() {
-        [single] => Some(FeatureGeometry::Polygon(single.clone())),
-        _ => Some(FeatureGeometry::MultiPolygon(result)),
+    if members.len() == 1 {
+        return members.remove(0);
+    }
+    FeatureGeometry::GeometryCollection(members)
+}
+
+fn union_of(polygons: &[&Polygon]) -> FeatureGeometry {
+    let polygons: Vec<Polygon> = polygons.iter().map(|polygon| (*polygon).clone()).collect();
+    let merged = union(&polygons, &[] as &[Polygon]);
+    match merged.polygons() {
+        [single] => FeatureGeometry::Polygon(single.clone()),
+        _ => FeatureGeometry::MultiPolygon(merged),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geodukt_core::geometry::{Coord, Ring};
+    use geodukt_core::geometry::{Coord, LineString, MultiPolygon, Ring};
 
     fn square(offset: f64) -> FeatureGeometry {
         FeatureGeometry::Polygon(Polygon::new(
@@ -131,5 +161,113 @@ mod tests {
 
         let result = DissolveTransform.apply(&fc, &params).unwrap();
         assert_eq!(result.len(), 2);
+    }
+
+    fn feature(geometry: FeatureGeometry, zone: Value) -> Feature {
+        Feature {
+            geometry,
+            properties: HashMap::from([("zone".into(), zone)]),
+        }
+    }
+
+    fn polygon(offset: f64) -> Polygon {
+        match square(offset) {
+            FeatureGeometry::Polygon(polygon) => polygon,
+            other => panic!("expected a polygon, got {other:?}"),
+        }
+    }
+
+    fn dissolved_by_zone(features: Vec<Feature>) -> Vec<Feature> {
+        let params = HashMap::from([("group_by".into(), toml::Value::String("zone".into()))]);
+        DissolveTransform
+            .apply(&FeatureCollection::new(features, None), &params)
+            .unwrap()
+            .features
+    }
+
+    #[test]
+    fn test_dissolve_unions_multipolygons_with_polygons() {
+        let zone = || Value::String("A".into());
+        let dissolved = dissolved_by_zone(vec![
+            feature(
+                FeatureGeometry::MultiPolygon(MultiPolygon::new(vec![polygon(0.0), polygon(5.0)])),
+                zone(),
+            ),
+            feature(square(0.5), zone()),
+            feature(
+                FeatureGeometry::MultiPolygon(MultiPolygon::new(vec![polygon(9.0)])),
+                zone(),
+            ),
+        ]);
+        assert_eq!(dissolved.len(), 1);
+        assert_eq!(dissolved[0].properties["count"], Value::Integer(3));
+        match &dissolved[0].geometry {
+            FeatureGeometry::MultiPolygon(merged) => {
+                assert_eq!(merged.polygons().len(), 3);
+                assert!((merged.area() - 3.5).abs() < 1e-9, "{}", merged.area());
+            }
+            other => panic!("expected a multipolygon, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_dissolve_keeps_every_line_and_point() {
+        let line = |y: f64| LineString::new(vec![Coord::new(0.0, y), Coord::new(1.0, y)]);
+        let lines = |y: f64| feature(FeatureGeometry::LineString(line(y)), Value::Integer(1));
+        let points = |x: f64| {
+            feature(
+                FeatureGeometry::Point(Point::new(x, 0.0)),
+                Value::Integer(2),
+            )
+        };
+        let mixed = |geometry| feature(geometry, Value::Integer(3));
+        let dissolved = dissolved_by_zone(vec![
+            lines(0.0),
+            lines(1.0),
+            points(0.0),
+            points(1.0),
+            mixed(square(0.0)),
+            mixed(FeatureGeometry::LineString(line(2.0))),
+        ]);
+        let geometries: Vec<FeatureGeometry> = dissolved.into_iter().map(|f| f.geometry).collect();
+        assert_eq!(
+            geometries,
+            [
+                FeatureGeometry::MultiLineString(MultiLineString::new(vec![line(0.0), line(1.0)])),
+                FeatureGeometry::MultiPoint(MultiPoint::new(vec![
+                    Point::new(0.0, 0.0),
+                    Point::new(1.0, 0.0)
+                ])),
+                FeatureGeometry::GeometryCollection(vec![
+                    square(0.0),
+                    FeatureGeometry::LineString(line(2.0))
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_dissolve_groups_by_value_and_keeps_its_type() {
+        let zones = [
+            Value::Bool(true),
+            Value::Bool(false),
+            Value::Null,
+            Value::Integer(5),
+            Value::String("5".into()),
+        ];
+        let features = zones
+            .iter()
+            .chain([&Value::Float(5.0), &Value::Bool(true)])
+            .map(|zone| feature(square(0.0), zone.clone()))
+            .collect();
+        let groups: Vec<(Value, Value)> = dissolved_by_zone(features)
+            .into_iter()
+            .map(|f| (f.properties["zone"].clone(), f.properties["count"].clone()))
+            .collect();
+        let expected: Vec<(Value, Value)> = zones
+            .into_iter()
+            .zip([2, 1, 1, 2, 1].map(Value::Integer))
+            .collect();
+        assert_eq!(groups, expected);
     }
 }
