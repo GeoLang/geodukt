@@ -47,7 +47,7 @@ const FORMATS: &[FormatSpec] = &[
         reads: true,
         writes: true,
         fields: &["path"],
-        description: "GeoJSON FeatureCollection, any geometry type, assumed EPSG:4326",
+        description: "GeoJSON FeatureCollection, any geometry type, read as EPSG:4326 and written in it, so a layer in another CRS is reprojected on write",
     },
     FormatSpec {
         name: "geopackage",

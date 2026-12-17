@@ -15,12 +15,12 @@ use crate::buffer::BufferTransform;
 use crate::centroid::CentroidTransform;
 use crate::clip::ClipTransform;
 use crate::dissolve::DissolveTransform;
-use crate::expression::ExpressionTransform;
+use crate::expression::{ExpressionTransform, computed_columns};
 use crate::filter::FilterTransform;
 use crate::reproject::ReprojectTransform;
 use crate::schema::SchemaMapTransform;
 use crate::simplify::SimplifyTransform;
-use crate::spatial_join::SpatialJoinTransform;
+use crate::spatial_join::{SpatialJoinTransform, join_type};
 
 /// One parameter of a transform operation, as the operation actually reads it.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -222,7 +222,7 @@ const EXPRESSION: OperationSpec = OperationSpec {
         param_type: "table",
         required: true,
         default: None,
-        description: "Table of new column to expression, for example { acres = \"$area / 4047\" }, where an expression is one of $area, $length, $num_vertices, $geom_type, $prop.<column>, or <column> with * / + - and a number",
+        description: "Table of new column to expression, for example { density = \"pop / 1000\", source = \"'census'\" }, where an expression is $area, $length, $num_vertices, $geom_type, $prop.<column>, a measure or a <column> with one * / + - and a number, or a text in single quotes. $area and $length are in the units of the CRS and fail in a CRS in degrees, so put a reproject to UTM before { acres = \"$area / 4047\" } on a GeoJSON source. EPSG:3857 stretches both",
     }],
     requires_any: None,
     unavailable: None,
@@ -245,7 +245,7 @@ const FILTER: OperationSpec = OperationSpec {
             param_type: "any",
             required: true,
             default: None,
-            description: "Value the property must equal, and it must be the same TOML type",
+            description: "Value the property must equal. An integer equals a float of the same value, and true and false equal 1 and 0",
         },
     ],
     requires_any: None,
@@ -383,7 +383,8 @@ pub fn describe_parameter(op: &str, name: &str) -> String {
 }
 
 /// Reject a transform that leaves out a parameter its operation cannot run
-/// without, giving back the message a caller reports. An operation the table
+/// without, or gives an `expression` or a `join_type` the operation does not
+/// read, giving back the message a caller reports. An operation the table
 /// does not know is somebody else's rejection.
 pub fn check_parameters(manifest: &Manifest) -> Result<(), String> {
     for transform in &manifest.transform {
@@ -396,6 +397,12 @@ pub fn check_parameters(manifest: &Manifest) -> Result<(), String> {
                 transform.name, transform.operation
             ));
         }
+        let parameters_read = match transform.operation.as_str() {
+            "expression" => computed_columns(&transform.params).map(|_| ()),
+            "spatial_join" => join_type(&transform.params).map(|_| ()),
+            _ => Ok(()),
+        };
+        parameters_read.map_err(|e| format!("transform '{}': {e}", transform.name))?;
     }
     Ok(())
 }

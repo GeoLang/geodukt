@@ -631,6 +631,29 @@ input = "src"
         }
     }
 
+    #[test]
+    fn test_a_parameter_the_operation_does_not_read_is_rejected() {
+        for (params, reason) in [
+            (
+                "operation = \"expression\"\nexpressions = { density = \"pop / area\" }",
+                "pop / area",
+            ),
+            (
+                "operation = \"spatial_join\"\njoin = \"src\"\njoin_type = \"inside\"",
+                "inside",
+            ),
+        ] {
+            let problem = validate_manifest(&manifest_with(params)).unwrap_err();
+            assert_eq!(problem.kind, ProblemKind::Operation, "{params}");
+            assert!(
+                problem.message.contains("transform 'step'"),
+                "{}",
+                problem.message
+            );
+            assert!(problem.message.contains(reason), "{}", problem.message);
+        }
+    }
+
     /// Optional by decision: reproject can autodetect the source CRS, and a
     /// dissolve with no group unions everything.
     #[test]

@@ -1,11 +1,12 @@
 //! Pipeline execution — runs the DAG as independent waves.
 
 use std::collections::HashMap;
+use std::path::Path;
 use thiserror::Error;
 
 use crate::dag::{Dag, DagError, Node};
 use crate::feature::FeatureCollection;
-use crate::incremental::IncrementalState;
+use crate::incremental::{IncrementalState, sources_digest};
 use crate::manifest::{Manifest, Sink, Source};
 
 /// Errors during pipeline execution.
@@ -99,17 +100,19 @@ impl Pipeline {
             .topological_order()
             .map_err(|e| Box::new(ExecutionFailure::before_start(e.into())))?;
 
-        if self.manifest.project.incremental {
-            let state = IncrementalState::load(std::path::Path::new(".geodukt/incremental.json"));
-            let sources: Vec<(String, String)> = self
-                .manifest
-                .source
-                .iter()
-                .map(|s| (s.name.clone(), s.path.clone()))
-                .collect();
-            if !sources.is_empty() && state.changed_sources(&sources).is_empty() {
-                return Ok(ExecutionReport::default());
-            }
+        let state_path = Path::new(".geodukt/incremental.json");
+        let sources_before_the_run = self
+            .manifest
+            .project
+            .incremental
+            .then(|| sources_digest(&self.manifest));
+        if let Some(sources) = &sources_before_the_run
+            && IncrementalState::load(state_path).is_unchanged(&self.manifest, sources)
+        {
+            return Ok(ExecutionReport {
+                steps: Vec::new(),
+                skipped: true,
+            });
         }
 
         let (report, lineage) = crate::scheduler::ParallelScheduler::execute(
@@ -121,12 +124,10 @@ impl Pipeline {
             self.manifest.project.quality,
         )?;
 
-        if self.manifest.project.incremental {
-            let mut inc = IncrementalState::load(std::path::Path::new(".geodukt/incremental.json"));
-            for source in &self.manifest.source {
-                inc.update(&source.name, &source.path);
-            }
-            let _ = inc.save(std::path::Path::new(".geodukt/incremental.json"));
+        if let Some(sources) = sources_before_the_run {
+            let mut state = IncrementalState::load(state_path);
+            state.record(&self.manifest, sources);
+            let _ = state.save(state_path);
         }
         if self.manifest.project.lineage
             && let Ok(json) = serde_json::to_string_pretty(&lineage)
@@ -148,6 +149,7 @@ impl Pipeline {
 #[derive(Debug, Default)]
 pub struct ExecutionReport {
     pub steps: Vec<StepResult>,
+    pub skipped: bool,
 }
 
 /// Result of a single pipeline step.

@@ -4,8 +4,11 @@ use std::collections::HashMap;
 use std::fs;
 
 use geodukt_core::feature::{Feature, FeatureCollection, Value};
+use geodukt_core::geometry::{Coord, try_map_coords};
 use geodukt_core::manifest::{Sink, Source};
 use geodukt_core::pipeline::{PipelineError, SinkWriter, SourceReader};
+use geodukt_core::routing::to_json;
+use projicio_core::{Coord3d, Transform};
 use topoi_core::geojson;
 
 /// GeoJSON source reader.
@@ -55,33 +58,57 @@ pub struct GeoJsonWriter;
 impl SinkWriter for GeoJsonWriter {
     fn write_sink(&self, data: &FeatureCollection, sink: &Sink) -> Result<(), PipelineError> {
         let path = &sink.path;
-        let features: Vec<geojson::Feature> = data
-            .features
-            .iter()
-            .map(|f| geojson::Feature {
-                id: None,
-                geometry: Some(f.geometry.clone()),
-                properties: f
-                    .properties
-                    .iter()
-                    .map(|(k, v)| (k.clone(), value_to_json(v)))
-                    .collect::<HashMap<_, _>>(),
-            })
-            .collect();
+        let sink_err = |message: String| PipelineError::Sink {
+            name: path.to_string(),
+            message,
+        };
+        let crs = data.crs_or_wgs84();
+        // rfc 7946 has no field for a crs, every reader takes the coordinates as wgs84 lon/lat
+        let to_lonlat = (crs != geoplumb::Crs::wgs84())
+            .then(|| Transform::new(&crs.transform_input(), "EPSG:4326"))
+            .transpose()
+            .map_err(|e| sink_err(format!("no transform from {crs} to EPSG:4326: {e}")))?;
 
+        let mut features = Vec::with_capacity(data.len());
+        for feature in &data.features {
+            let geometry = match &to_lonlat {
+                None => feature.geometry.clone(),
+                Some(transform) => try_map_coords(&feature.geometry, &|c: Coord| {
+                    transform
+                        .convert(Coord3d::new(c.x, c.y, 0.0))
+                        .map(|lonlat| Coord::new(lonlat.x, lonlat.y))
+                        .map_err(|e| {
+                            sink_err(format!(
+                                "failed to reproject ({}, {}) from {crs} to EPSG:4326: {e}",
+                                c.x, c.y
+                            ))
+                        })
+                })?,
+            };
+            let properties = feature
+                .properties
+                .iter()
+                .map(|(key, value)| {
+                    let json = to_json(value).ok_or_else(|| {
+                        sink_err(format!(
+                            "property '{key}' is {value:?}, which json has no number for"
+                        ))
+                    })?;
+                    Ok((key.clone(), json))
+                })
+                .collect::<Result<HashMap<_, _>, PipelineError>>()?;
+            features.push(geojson::Feature {
+                id: None,
+                geometry: Some(geometry),
+                properties,
+            });
+        }
         let fc = geojson::FeatureCollection { features };
 
-        crate::formats::create_parent_dir(std::path::Path::new(path)).map_err(|e| {
-            PipelineError::Sink {
-                name: path.to_string(),
-                message: e.to_string(),
-            }
-        })?;
+        crate::formats::create_parent_dir(std::path::Path::new(path))
+            .map_err(|e| sink_err(e.to_string()))?;
 
-        fs::write(path, geojson::write_geojson(&fc)).map_err(|e| PipelineError::Sink {
-            name: path.to_string(),
-            message: e.to_string(),
-        })?;
+        fs::write(path, geojson::write_geojson(&fc)).map_err(|e| sink_err(e.to_string()))?;
 
         Ok(())
     }
@@ -103,21 +130,10 @@ fn json_to_value(v: &serde_json::Value) -> Value {
     }
 }
 
-fn value_to_json(v: &Value) -> serde_json::Value {
-    match v {
-        Value::Null => serde_json::Value::Null,
-        Value::Bool(b) => serde_json::Value::Bool(*b),
-        Value::Integer(i) => serde_json::Value::Number((*i).into()),
-        Value::Float(f) => {
-            serde_json::Value::Number(serde_json::Number::from_f64(*f).unwrap_or(0.into()))
-        }
-        Value::String(s) => serde_json::Value::String(s.clone()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geodukt_core::geometry::{FeatureGeometry, Point};
     use std::io::Write;
     use tempfile::NamedTempFile;
 
@@ -164,5 +180,55 @@ mod tests {
 
         let written = fs::read_to_string(&out_path).unwrap();
         assert!(written.contains("Point"));
+    }
+
+    fn write_point(
+        (x, y): (f64, f64),
+        crs: geoplumb::Crs,
+        value: f64,
+    ) -> Result<FeatureCollection, PipelineError> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.geojson").display().to_string();
+        let feature = Feature {
+            geometry: FeatureGeometry::Point(Point::new(x, y)),
+            properties: HashMap::from([("value".to_string(), Value::Float(value))]),
+        };
+        GeoJsonWriter.write_sink(
+            &FeatureCollection::new(vec![feature], Some(crs)),
+            &Sink {
+                name: "out".into(),
+                input: "in".into(),
+                format: "geojson".into(),
+                path: path.clone(),
+                layer: None,
+            },
+        )?;
+        GeoJsonReader.read_source(&Source {
+            name: "in".into(),
+            format: "geojson".into(),
+            path,
+            crs: None,
+            layer: None,
+        })
+    }
+
+    // x = 6378137 * radians(10) and y = 6378137 * ln(tan(pi/4 + radians(45)/2)), the spherical mercator formulas
+    #[test]
+    fn test_a_projected_layer_is_written_in_lon_lat() {
+        let point = (1_113_194.907_932_735_7, 5_621_521.486_192_066);
+        let read = write_point(point, geoplumb::Crs::web_mercator(), 1.5).unwrap();
+        let FeatureGeometry::Point(Point(lonlat)) = &read.features[0].geometry else {
+            panic!("expected a point, got {:?}", read.features[0].geometry);
+        };
+        assert!((lonlat.x - 10.0).abs() < 1e-9, "{lonlat:?}");
+        assert!((lonlat.y - 45.0).abs() < 1e-9, "{lonlat:?}");
+    }
+
+    #[test]
+    fn test_a_value_json_has_no_number_for_fails_the_write() {
+        for value in [f64::NAN, f64::INFINITY] {
+            let error = write_point((1.0, 2.0), geoplumb::Crs::wgs84(), value).unwrap_err();
+            assert!(error.to_string().contains("property 'value'"), "{error}");
+        }
     }
 }

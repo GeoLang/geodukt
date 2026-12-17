@@ -19,7 +19,7 @@ use tower_http::cors::CorsLayer;
 
 use auth::{AuthConfig, Caller};
 use caller_roots::CallerRoots;
-use runs::rfc3339_millis;
+use runs::{RunOutcome, rfc3339_millis};
 pub use runs::{RunRecord, RunStatus, RunStore, StepRecord, StepStatus};
 
 use geodukt_core::manifest::Manifest;
@@ -193,17 +193,14 @@ async fn trigger_run(
 
     match outcome {
         Ok(report) => {
-            let steps = report.steps.iter().map(completed_step).collect();
+            let outcome = RunOutcome {
+                status: RunStatus::Completed,
+                steps: report.steps.iter().map(completed_step).collect(),
+                skipped: report.skipped,
+            };
             let record = state
                 .runs
-                .record(
-                    RunStatus::Completed,
-                    name,
-                    req.manifest,
-                    steps,
-                    caller.sub(),
-                    started_at,
-                )
+                .record(outcome, name, req.manifest, caller.sub(), started_at)
                 .map_err(|_| RunError::NotRecorded)?;
             Ok(Json(record))
         }
@@ -222,16 +219,14 @@ async fn trigger_run(
                 status: StepStatus::NotRun,
             }));
 
+            let outcome = RunOutcome {
+                status: RunStatus::Failed(format!("Execution error: {}", failure.error())),
+                steps,
+                skipped: false,
+            };
             let record = state
                 .runs
-                .record(
-                    RunStatus::Failed(format!("Execution error: {}", failure.error())),
-                    name,
-                    req.manifest,
-                    steps,
-                    caller.sub(),
-                    started_at,
-                )
+                .record(outcome, name, req.manifest, caller.sub(), started_at)
                 .map_err(|_| RunError::NotRecorded)?;
             Err(RunError::Failed(Box::new(record)))
         }

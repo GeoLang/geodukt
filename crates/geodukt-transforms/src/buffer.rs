@@ -4,12 +4,12 @@
 //! points become circles, lines become round-capped capsules, and polygons grow
 //! outward with round joins (or shrink inward for a negative distance). To make
 //! `distance` mean meters regardless of the input CRS, each geometry is
-//! projected into a local azimuthal-equidistant plane centered on the
-//! collection, buffered there, then projected back. The aeqd plane keeps
-//! distances from its center true, so the buffer width is metric even for
-//! lon/lat input.
+//! projected into a local azimuthal-equidistant plane centered near it,
+//! buffered there, then projected back. The aeqd plane keeps distances from
+//! its center true, so the buffer width is metric even for lon/lat input.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use geodukt_core::feature::{Feature, FeatureCollection};
 use geodukt_core::geometry::{Coord, FeatureGeometry, envelope, try_map_coords};
@@ -52,28 +52,45 @@ fn buffer_collection(
 ) -> Result<FeatureCollection, PipelineError> {
     let crs = input.crs_or_wgs84();
     let projicio_input = crs.transform_input();
-    let (lon, lat) = collection_center_lonlat(input, &projicio_input)?;
-    let aeqd = local_aeqd(lon, lat);
-    let to_local = make_proj(&projicio_input, &aeqd)?;
-    let to_crs = make_proj(&aeqd, &projicio_input)?;
+    let to_lonlat = make_proj(&projicio_input, "EPSG:4326")?;
+    let mut planes: HashMap<(i32, i32), LocalPlane> = HashMap::new();
 
-    let features = input
-        .features
-        .iter()
-        .map(|f| -> Result<Feature, PipelineError> {
-            let local = try_map_coords(&f.geometry, &|c| project(&to_local, c))?;
-            let buffered = buffer_geometry(&local, distance, segments);
-            let geometry = try_map_coords(&FeatureGeometry::MultiPolygon(buffered), &|c| {
-                project(&to_crs, c)
-            })?;
-            Ok(Feature {
-                geometry,
-                properties: f.properties.clone(),
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut features = Vec::with_capacity(input.len());
+    for feature in &input.features {
+        let center = center_in_whole_degrees(&feature.geometry, &to_lonlat)?;
+        let plane = match planes.entry(center) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(missing) => missing.insert(LocalPlane::new(center, &projicio_input)?),
+        };
+        let local = try_map_coords(&feature.geometry, &|c| project(&plane.from_crs, c))?;
+        let buffered = buffer_geometry(&local, distance, segments);
+        let geometry = try_map_coords(&FeatureGeometry::MultiPolygon(buffered), &|c| {
+            project(&plane.to_crs, c)
+        })?;
+        features.push(Feature {
+            geometry,
+            properties: feature.properties.clone(),
+        });
+    }
 
     Ok(FeatureCollection::new(features, input.crs.clone()))
+}
+
+struct LocalPlane {
+    from_crs: Transform,
+    to_crs: Transform,
+}
+
+impl LocalPlane {
+    fn new((lon, lat): (i32, i32), crs: &str) -> Result<Self, PipelineError> {
+        let aeqd = format!(
+            "+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m +no_defs +type=crs"
+        );
+        Ok(Self {
+            from_crs: make_proj(crs, &aeqd)?,
+            to_crs: make_proj(&aeqd, crs)?,
+        })
+    }
 }
 
 fn project(transform: &Transform, c: Coord) -> Result<Coord, PipelineError> {
@@ -83,35 +100,16 @@ fn project(transform: &Transform, c: Coord) -> Result<Coord, PipelineError> {
     Ok(Coord::new(projected.x, projected.y))
 }
 
-/// Center of the collection expressed in lon/lat, used to anchor the local plane.
-fn collection_center_lonlat(
-    input: &FeatureCollection,
-    crs: &str,
-) -> Result<(f64, f64), PipelineError> {
-    let bounds = input
-        .features
-        .iter()
-        .filter_map(|f| envelope(&f.geometry))
-        .reduce(|acc, env| acc.union(&env));
-
-    let center = match bounds {
-        Some(env) => (env.center_x(), env.center_y()),
-        None => (0.0, 0.0),
+fn center_in_whole_degrees(
+    geometry: &FeatureGeometry,
+    to_lonlat: &Transform,
+) -> Result<(i32, i32), PipelineError> {
+    let Some(bounds) = envelope(geometry) else {
+        return Ok((0, 0));
     };
-
-    if crs.eq_ignore_ascii_case("EPSG:4326") {
-        return Ok(center);
-    }
-
-    let to_geo = make_proj(crs, "EPSG:4326")?;
-    to_geo
-        .convert(Coord3d::new(center.0, center.1, 0.0))
-        .map(|lonlat| (lonlat.x, lonlat.y))
-        .map_err(|e| transform_err(format!("failed to locate centroid in lon/lat: {e}")))
-}
-
-fn local_aeqd(lon: f64, lat: f64) -> String {
-    format!("+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m +no_defs +type=crs")
+    let center = project(to_lonlat, Coord::new(bounds.center_x(), bounds.center_y()))?;
+    // aeqd planes stretch a distance 79 km from the center, half a degree each way, by 0.003 percent
+    Ok((center.x.round() as i32, center.y.round() as i32))
 }
 
 fn make_proj(from: &str, to: &str) -> Result<Transform, PipelineError> {
@@ -308,6 +306,29 @@ mod tests {
             area > 0.0 && area < orig_area,
             "negative buffer should shrink area: got {area}, original {orig_area}"
         );
+    }
+
+    // a degree of latitude at the equator is 110574 m and a degree of longitude 111319 m on the wgs84 ellipsoid
+    #[test]
+    fn test_buffer_width_holds_for_features_far_from_each_other() {
+        let points = [Coord::new(0.0, 0.0), Coord::new(90.0, 0.0)];
+        let features = points
+            .iter()
+            .map(|point| Feature {
+                geometry: FeatureGeometry::Point(Point(*point)),
+                properties: HashMap::new(),
+            })
+            .collect();
+        let input = FeatureCollection::new(features, Some(geoplumb::Crs::wgs84()));
+
+        let result = BufferTransform.apply(&input, &params(1000.0)).unwrap();
+        for (point, buffered) in points.iter().zip(&result.features) {
+            let bounds = envelope(&buffered.geometry).unwrap();
+            let north = (bounds.max_y - point.y) * 110_574.0;
+            let east = (bounds.max_x - point.x) * 111_319.0;
+            assert!((north - 1000.0).abs() < 5.0, "{point:?}: {north} m north");
+            assert!((east - 1000.0).abs() < 5.0, "{point:?}: {east} m east");
+        }
     }
 
     /// A buffer with no distance used to fall back to 1 metre, so a caller who

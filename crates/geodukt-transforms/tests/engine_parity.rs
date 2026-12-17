@@ -279,6 +279,56 @@ fn test_a_tiled_engine_filter_matches_the_direct_filter() {
     ));
 }
 
+#[test]
+fn test_numbers_and_booleans_match_the_same_features_on_both_paths() {
+    let values = [
+        Value::Integer(5),
+        Value::Float(5.0),
+        Value::Float(5.5),
+        Value::Integer(1),
+        Value::Bool(true),
+        Value::Bool(false),
+        Value::Null,
+    ];
+    let fc = FeatureCollection::new(
+        values
+            .iter()
+            .enumerate()
+            .map(|(x, value)| Feature {
+                geometry: FeatureGeometry::Point(Point::new(x as f64, 0.0)),
+                properties: Properties::from([("n".into(), value.clone())]),
+            })
+            .collect(),
+        Some(Crs::wgs84()),
+    );
+    let kept = |out: &FeatureCollection| -> Vec<f64> {
+        out.features
+            .iter()
+            .map(|f| geometry::coords(&f.geometry)[0].x)
+            .collect()
+    };
+
+    for (equals, expected) in [
+        (toml::Value::Integer(5), vec![0.0, 1.0]),
+        (toml::Value::Float(5.0), vec![0.0, 1.0]),
+        (toml::Value::Float(5.5), vec![2.0]),
+        (toml::Value::Boolean(true), vec![3.0, 4.0]),
+        (toml::Value::Integer(0), vec![5.0]),
+    ] {
+        let manifest = MANIFEST
+            .replace("field = \"kind\"", "field = \"n\"")
+            .replace("equals = \"keep\"", &format!("equals = {equals}"));
+        let (engine, _) = through_engine(&manifest, "filter", &fc);
+        let params = HashMap::from([
+            ("field".into(), toml::Value::String("n".into())),
+            ("equals".into(), equals.clone()),
+        ]);
+        let direct = FilterTransform.apply(&fc, &params).unwrap();
+        assert_eq!(kept(&engine), expected, "engine, equals = {equals}");
+        assert_eq!(kept(&direct), expected, "direct, equals = {equals}");
+    }
+}
+
 /// a line lying along a tile seam belongs to one side of it, so it comes back
 /// once rather than as two copies stitched into a multilinestring
 #[test]
@@ -396,7 +446,7 @@ path = "in.geojson"
 name = "computed"
 input = "input"
 operation = "expression"
-expressions = { half = "n / 2", copy = "$prop.kind", tag = "engine" }
+expressions = { half = "n / 2", copy = "$prop.kind", tag = "'engine'" }
 
 [[sink]]
 name = "out"
@@ -411,7 +461,11 @@ fn test_a_tiled_engine_expression_matches_the_direct_expression() {
     let (through_engine, counts) = through_engine(EXPRESSION_MANIFEST, "expression", &fc);
 
     let mut expressions = toml::value::Table::new();
-    for (column, text) in [("half", "n / 2"), ("copy", "$prop.kind"), ("tag", "engine")] {
+    for (column, text) in [
+        ("half", "n / 2"),
+        ("copy", "$prop.kind"),
+        ("tag", "'engine'"),
+    ] {
         expressions.insert(column.into(), toml::Value::String(text.into()));
     }
     let params = HashMap::from([("expressions".into(), toml::Value::Table(expressions))]);

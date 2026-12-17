@@ -27,6 +27,8 @@ pub struct RunRecord {
     /// The manifest TOML exactly as submitted, so the run can be repeated.
     pub manifest: String,
     pub steps: Vec<StepRecord>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
     /// RFC 3339 UTC, read before the pipeline started.
     pub started_at: String,
     /// RFC 3339 UTC, read when the run ended and the record was stored.
@@ -62,6 +64,12 @@ pub enum RunStatus {
     Running,
     Completed,
     Failed(String),
+}
+
+pub struct RunOutcome {
+    pub status: RunStatus,
+    pub steps: Vec<StepRecord>,
+    pub skipped: bool,
 }
 
 /// The run history. Cloning it shares the one connection.
@@ -112,10 +120,9 @@ impl RunStore {
     /// record. Called once the run has ended, so it stamps `finished_at`.
     pub fn record(
         &self,
-        status: RunStatus,
+        outcome: RunOutcome,
         manifest_name: String,
         manifest: String,
-        steps: Vec<StepRecord>,
         sub: Option<String>,
         started_at: String,
     ) -> rusqlite::Result<RunRecord> {
@@ -131,10 +138,11 @@ impl RunStore {
         let row_id = transaction.last_insert_rowid();
         let record = RunRecord {
             id: usize::try_from(row_id).unwrap_or(usize::MAX),
-            status,
+            status: outcome.status,
             manifest_name,
             manifest,
-            steps,
+            steps: outcome.steps,
+            skipped: outcome.skipped,
             started_at,
             finished_at: rfc3339_millis(jiff::Timestamp::now()),
             sub,
@@ -196,14 +204,17 @@ mod tests {
     fn record_for(store: &RunStore, name: &str, sub: Option<&str>) -> RunRecord {
         store
             .record(
-                RunStatus::Completed,
+                RunOutcome {
+                    status: RunStatus::Completed,
+                    steps: vec![StepRecord {
+                        name: "src".to_string(),
+                        feature_count: 7,
+                        status: StepStatus::Completed,
+                    }],
+                    skipped: false,
+                },
                 name.to_string(),
                 format!("[project]\nname = \"{name}\"\n"),
-                vec![StepRecord {
-                    name: "src".to_string(),
-                    feature_count: 7,
-                    status: StepStatus::Completed,
-                }],
                 sub.map(str::to_string),
                 "2026-08-12T09:00:00.000Z".to_string(),
             )

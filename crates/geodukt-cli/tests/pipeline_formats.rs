@@ -330,6 +330,103 @@ layer = "centroids"
 }
 
 #[test]
+fn test_spatial_join_reads_a_filter_and_a_source_that_ran_on_geoplumb() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, features: Vec<Feature>| {
+        let path = dir.path().join(name);
+        write_geopackage(
+            &path,
+            &FeatureCollection::new(features, Some(Crs::wgs84())),
+            "layer",
+        )
+        .unwrap();
+        path
+    };
+    let sites = write(
+        "sites.gpkg",
+        [1.0, 11.0]
+            .map(|position| Feature {
+                geometry: FeatureGeometry::Point(Point::new(position, position)),
+                properties: HashMap::from([("position".to_string(), Value::Float(position))]),
+            })
+            .to_vec(),
+    );
+    let zones = write(
+        "zones.gpkg",
+        vec![parcel(0.0, "north", 1, 4.0), parcel(10.0, "south", 2, 4.0)],
+    );
+    let output = dir.path().join("joined.gpkg");
+
+    run(&format!(
+        r#"
+[project]
+name = "join-after-geoplumb"
+
+[[source]]
+name = "sites"
+format = "geopackage"
+path = '{sites}'
+
+[[source]]
+name = "zones"
+format = "geopackage"
+path = '{zones}'
+
+[[transform]]
+name = "south_zones"
+input = "zones"
+operation = "filter"
+field = "name"
+equals = "south"
+
+[[transform]]
+name = "in_the_south"
+input = "sites"
+join = "south_zones"
+operation = "spatial_join"
+
+[[transform]]
+name = "in_any_zone"
+input = "sites"
+join = "zones"
+operation = "spatial_join"
+
+[[sink]]
+name = "south_layer"
+input = "in_the_south"
+format = "geopackage"
+path = '{output}'
+layer = "south"
+
+[[sink]]
+name = "any_layer"
+input = "in_any_zone"
+format = "geopackage"
+path = '{output}'
+layer = "any"
+"#,
+        sites = sites.display(),
+        zones = zones.display(),
+        output = output.display()
+    ));
+
+    let joined_names = |layer: &str| -> Vec<Option<Value>> {
+        let written = read_geopackage(&output, Some(layer)).unwrap();
+        written
+            .features
+            .iter()
+            .map(|feature| feature.properties.get("joined_name").cloned())
+            .collect()
+    };
+    let name = |text: &str| Some(Value::String(text.into()));
+    assert_eq!(
+        joined_names("south"),
+        vec![Some(Value::Null), name("south")]
+    );
+    assert_eq!(joined_names("any"), vec![name("north"), name("south")]);
+}
+
+#[test]
 fn test_unknown_format_is_rejected() {
     let manifest = Manifest::from_toml(
         r#"

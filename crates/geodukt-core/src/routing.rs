@@ -8,7 +8,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use geoplumb::elements::{Expression, VecClip, VecExpression, VecFilter, VecSchema, VecSrc};
+use geoplumb::elements::{
+    ArithmeticOperator, Expression, VecClip, VecExpression, VecFilter, VecSchema, VecSrc,
+};
 use geoplumb::{Bbox, Crs, Engine, Graph, NodeId, Transform as Element, VectorChunk, WindowReq};
 
 use crate::dag::Node;
@@ -144,7 +146,9 @@ impl EngineRouter {
     /// features have to come back.
     pub fn feeds_off_engine(&self, order: &[&Node], name: &str) -> bool {
         order.iter().any(|node| match node {
-            Node::Transform(t) => t.input == name && !self.is_resident(&t.name),
+            Node::Transform(t) => {
+                (t.input == name || t.join_input() == Some(name)) && !self.is_resident(&t.name)
+            }
             Node::Sink(s) => s.input == name,
             Node::Source(_) => false,
         })
@@ -267,13 +271,61 @@ fn schema(t: &Transform) -> Option<VecSchema> {
     })
 }
 
+pub fn parse_expression(text: &str) -> Result<Expression, String> {
+    let text = text.trim();
+    let quoted = text
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''));
+    if let Some(quoted) = quoted
+        && !quoted.replace("''", "").contains('\'')
+    {
+        return Ok(Expression::Literal(quoted.replace("''", "'")));
+    }
+
+    // geoplumb returns a text it cannot parse as a literal
+    let expression = Expression::parse(text);
+    let is_valid = match &expression {
+        Expression::Literal(_) => false,
+        Expression::Property(column) => names_one_column(column),
+        Expression::Arithmetic {
+            operator: ArithmeticOperator::Divide,
+            operand: 0.0,
+            ..
+        } => false,
+        Expression::Arithmetic { left, .. } => match &**left {
+            Expression::Property(column) => {
+                names_one_column(column)
+                    && !column.starts_with('$')
+                    && !matches!(Expression::parse(column), Expression::Arithmetic { .. })
+            }
+            _ => true,
+        },
+        _ => true,
+    };
+    if !is_valid {
+        return Err(format!(
+            "\"{text}\" is not $area, $length, $num_vertices, $geom_type, $prop.<column>, one of \
+             those measures or a column with a single * / + - and a number, or a text in single \
+             quotes. Division by 0 is refused"
+        ));
+    }
+    Ok(expression)
+}
+
+fn names_one_column(name: &str) -> bool {
+    let has_operator = [" * ", " / ", " + ", " - "]
+        .iter()
+        .any(|operator| name.contains(operator));
+    !name.is_empty() && !has_operator
+}
+
 fn expression(t: &Transform) -> Option<VecExpression> {
     let columns = t
         .params
         .get("expressions")?
         .as_table()?
         .iter()
-        .map(|(column, text)| Some((column.clone(), Expression::parse(text.as_str()?))))
+        .map(|(column, text)| Some((column.clone(), parse_expression(text.as_str()?).ok()?)))
         .collect::<Option<Vec<_>>>()?;
     // geoplumb refuses geometry measures, which run off the engine on whole features
     VecExpression::new(columns).ok()
@@ -673,6 +725,56 @@ expressions = {expressions}
     fn test_a_property_expression_is_resident() {
         let body = expression_into_a_sink(r#"{ half = "n / 2", copy = "$prop.kind" }"#);
         assert_eq!(residents(&body, &collection()), vec!["input", "roads"]);
+    }
+
+    #[test]
+    fn test_parse_expression_takes_the_listed_forms() {
+        let evaluated = |text: &str| {
+            let geometry = FeatureGeometry::Point(Point::new(0.0, 0.0));
+            let properties = HashMap::from([
+                ("pop".to_string(), serde_json::json!(12)),
+                ("land-use".to_string(), serde_json::json!(8)),
+            ]);
+            parse_expression(text)
+                .unwrap()
+                .evaluate(&geometry, &properties)
+                .unwrap()
+        };
+        for (text, expected) in [
+            ("pop / 4", serde_json::json!(3.0)),
+            ("pop + -2", serde_json::json!(10.0)),
+            ("land-use * 2", serde_json::json!(16.0)),
+            ("$prop.land-use", serde_json::json!(8)),
+            ("$num_vertices * 2", serde_json::json!(2.0)),
+            ("'pop / 4'", serde_json::json!("pop / 4")),
+            ("'it''s'", serde_json::json!("it's")),
+        ] {
+            assert_eq!(evaluated(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn test_parse_expression_refuses_what_it_cannot_compute() {
+        for text in [
+            "population / area_km2",
+            "pop * 2 + 1",
+            "pop + 1 * 2",
+            "a + b * 2",
+            "$prop.pop / 1000",
+            "$geom_type * 2",
+            "$aera",
+            "$aera / 4047",
+            "pop / 0",
+            "pop",
+            "5",
+            "-5",
+            "'a' or 'b'",
+            "'",
+            "",
+        ] {
+            let error = parse_expression(text).unwrap_err();
+            assert!(error.contains(&format!("\"{text}\"")), "{error}");
+        }
     }
 
     /// a fragment holds only part of a feature's geometry

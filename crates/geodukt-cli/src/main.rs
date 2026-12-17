@@ -130,6 +130,10 @@ fn cmd_run(path: &PathBuf) {
             std::process::exit(1);
         });
 
+    if report.skipped {
+        println!("Pipeline skipped: the manifest, sources and outputs are unchanged.");
+        return;
+    }
     println!("Pipeline completed successfully:");
     for step in &report.steps {
         println!("  {} — {} features", step.name, step.feature_count);

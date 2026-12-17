@@ -21,7 +21,7 @@ pub struct Project {
     pub name: String,
     #[serde(default = "default_version")]
     pub version: String,
-    /// Hash source files and skip a run when none of them changed.
+    /// Skip a run when the manifest, its source files and its outputs are unchanged since the last one.
     #[serde(default)]
     pub incremental: bool,
     /// Write `.geodukt/lineage.json` after a successful run.

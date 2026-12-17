@@ -25,6 +25,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them with `execute_batch`, so a manifest could run any SQL, `ATTACH` included.
 
 ### Fixed
+- 2026-12-17: a GeoJSON sink writes EPSG:4326, reprojecting a layer in another
+  CRS, where meters were written and read back as degrees. A NaN or infinite
+  property fails the write, where it was written as 0.
+- 2026-12-17: `incremental` runs again when the manifest, a shapefile sidecar or
+  an output changed or an output is missing. A new `distance` gave back the old
+  output. A skipped run has `"skipped": true` in its record.
+- 2026-12-17: `spatial_join` reads a `join` step that ran on geoplumb, such as a
+  `filter` right under its source, where it failed with "join not available".
+- 2026-12-17: `expression` refuses a text it cannot parse, such as
+  `population / area_km2`, which was written into every row as text. A fixed text
+  now goes in single quotes, `"'census'"`. Division by 0, which gave 0, and a
+  value that is not a string are refused as well.
+- 2026-12-17: `$area` and `$length` fail on a layer in degrees, such as any
+  GeoJSON source, where `$area / 4047` gave square degrees divided by 4047.
+- 2026-12-17: `buffer` uses a plane centered near each feature. With one plane
+  for the whole layer, a buffer 5000 km from its center was 10 percent too
+  narrow in one direction.
+- 2026-12-17: `filter` compares numbers by value, so `equals = 5` keeps 5.0 after
+  a `reproject` or `buffer` too, and `equals = true` keeps the 1 of a GeoPackage.
+- 2026-12-17: `/validate` and `/run` reject an unknown `join_type` before the run.
 - 2026-12-17: `dissolve` unions multipolygons, and collects the lines and points
   of a group. A `buffer` followed by a `dissolve` gave back the first feature's
   buffer alone, a group of lines or points gave its first one, and a group with

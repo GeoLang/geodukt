@@ -97,13 +97,13 @@ impl TransformOp for SpatialJoinTransform {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum JoinType {
+pub(crate) enum JoinType {
     Intersects,
     Contains,
     Within,
 }
 
-fn join_type(params: &HashMap<String, toml::Value>) -> Result<JoinType, PipelineError> {
+pub(crate) fn join_type(params: &HashMap<String, toml::Value>) -> Result<JoinType, PipelineError> {
     let Some(value) = params.get("join_type") else {
         return Ok(JoinType::Intersects);
     };
