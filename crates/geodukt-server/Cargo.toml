@@ -20,6 +20,6 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 jiff = "1.0.3"
 
 [dev-dependencies]
-jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
