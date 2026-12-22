@@ -221,6 +221,7 @@ mod tests {
     impl SourceReader for MockReader {
         fn read_source(&self, _source: &Source) -> Result<FeatureCollection, PipelineError> {
             let features = vec![Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
                 properties: HashMap::from([("id".into(), Value::Integer(1))]),
             }];

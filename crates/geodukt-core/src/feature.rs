@@ -3,12 +3,14 @@
 pub use geoplumb::Crs;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+pub use topoi_core::geojson::FeatureId;
 
 use crate::geometry::FeatureGeometry;
 
 /// A single geospatial feature with geometry and properties.
 #[derive(Debug, Clone)]
 pub struct Feature {
+    pub id: Option<FeatureId>,
     pub geometry: FeatureGeometry,
     pub properties: Properties,
 }
@@ -67,6 +69,7 @@ mod tests {
     #[test]
     fn test_feature_collection() {
         let f = Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([("name".into(), Value::String("test".into()))]),
         };

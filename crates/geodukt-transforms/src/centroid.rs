@@ -22,6 +22,7 @@ impl TransformOp for CentroidTransform {
             .filter_map(|f| {
                 let c = centroid(&f.geometry)?;
                 Some(Feature {
+                    id: f.id.clone(),
                     geometry: FeatureGeometry::Point(Point::new(c.x, c.y)),
                     properties: f.properties.clone(),
                 })
@@ -51,6 +52,7 @@ mod tests {
             vec![],
         );
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Polygon(poly),
             properties: HashMap::from([("name".into(), Value::String("square".into()))]),
         }];

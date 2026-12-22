@@ -51,6 +51,7 @@ impl TransformOp for DissolveTransform {
                     properties.insert(group_by.to_string(), value);
                 }
                 Feature {
+                    id: None,
                     geometry: merge_geometries(&group),
                     properties,
                 }
@@ -135,14 +136,17 @@ mod tests {
     fn test_dissolve_by_property() {
         let features = vec![
             Feature {
+                id: None,
                 geometry: square(0.0),
                 properties: HashMap::from([("zone".into(), Value::String("A".into()))]),
             },
             Feature {
+                id: None,
                 geometry: square(1.0),
                 properties: HashMap::from([("zone".into(), Value::String("A".into()))]),
             },
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Polygon(Polygon::new(
                     Ring::new(vec![
                         Coord::new(5.0, 5.0),
@@ -165,6 +169,7 @@ mod tests {
 
     fn feature(geometry: FeatureGeometry, zone: Value) -> Feature {
         Feature {
+            id: None,
             geometry,
             properties: HashMap::from([("zone".into(), zone)]),
         }

@@ -43,6 +43,7 @@ impl TransformOp for ReprojectTransform {
             .iter()
             .map(|f| -> Result<Feature, PipelineError> {
                 Ok(Feature {
+                    id: f.id.clone(),
                     geometry: reproject_geometry(&f.geometry, &transform)?,
                     properties: f.properties.clone(),
                 })
@@ -80,6 +81,7 @@ mod tests {
     #[test]
     fn test_reproject_4326_to_3857() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::new(),
         }];
@@ -103,6 +105,7 @@ mod tests {
     #[test]
     fn test_reproject_outside_every_operation_area_answers_as_cs2cs() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(2.35, 48.85)),
             properties: HashMap::new(),
         }];
@@ -124,6 +127,7 @@ mod tests {
     #[test]
     fn test_reproject_latitude_past_the_pole_fails_naming_the_point() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 91.0)),
             properties: HashMap::new(),
         }];

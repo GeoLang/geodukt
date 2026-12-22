@@ -466,6 +466,7 @@ mod tests {
         fn read_source(&self, _source: &Source) -> Result<FeatureCollection, PipelineError> {
             Ok(FeatureCollection::new(
                 vec![Feature {
+                    id: None,
                     geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
                     properties: HashMap::from([("id".into(), Value::Integer(1))]),
                 }],
@@ -557,10 +558,12 @@ path = "b.out"
             Ok(FeatureCollection::new(
                 vec![
                     Feature {
+                        id: None,
                         geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
                         properties: HashMap::from([("id".into(), Value::Integer(0))]),
                     },
                     Feature {
+                        id: None,
                         geometry: FeatureGeometry::Point(Point::new(1.0, 1.0)),
                         properties: HashMap::from([("id".into(), Value::Integer(1))]),
                     },

@@ -69,10 +69,12 @@ mod tests {
     fn test_filter_by_string() {
         let features = vec![
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
                 properties: HashMap::from([("type".into(), Value::String("road".into()))]),
             },
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(1.0, 1.0)),
                 properties: HashMap::from([("type".into(), Value::String("building".into()))]),
             },

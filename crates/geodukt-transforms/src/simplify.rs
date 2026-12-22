@@ -24,6 +24,7 @@ impl TransformOp for SimplifyTransform {
             .features
             .iter()
             .map(|f| Feature {
+                id: f.id.clone(),
                 geometry: simplify_geometry(&f.geometry, epsilon),
                 properties: f.properties.clone(),
             })
@@ -93,6 +94,7 @@ mod tests {
             Coord::new(2.0, 0.0),
         ]);
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::LineString(line),
             properties: HashMap::new(),
         }];

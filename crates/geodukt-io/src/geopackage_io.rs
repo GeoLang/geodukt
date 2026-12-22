@@ -1,9 +1,9 @@
 //! GeoPackage (SQLite) reader/writer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use geodukt_core::feature::{Feature, FeatureCollection, Value};
+use geodukt_core::feature::{Feature, FeatureCollection, FeatureId, Value};
 use geodukt_core::geometry::FeatureGeometry;
 use geodukt_core::pipeline::PipelineError;
 use geodukt_core::routing::to_json;
@@ -72,13 +72,28 @@ pub fn read_geopackage(
             message: e.to_string(),
         })?;
 
-    let columns: Vec<String> = stmt
-        .query_map([], |row| row.get::<_, String>(1))
+    let table_columns: Vec<(String, bool)> = stmt
+        .query_map([], |row| Ok((row.get(1)?, row.get::<_, i64>(5)? > 0)))
+        .and_then(|rows| rows.collect())
         .map_err(|e| PipelineError::Source {
             name: "geopackage".into(),
             message: e.to_string(),
-        })?
-        .filter_map(|r| r.ok())
+        })?;
+    let primary_key: Vec<&String> = table_columns
+        .iter()
+        .filter(|(_, in_primary_key)| *in_primary_key)
+        .map(|(column, _)| column)
+        .collect();
+    let id_expression = match primary_key.as_slice() {
+        [column] => {
+            require_quotable("primary key column", column)?;
+            format!("\"{column}\"")
+        }
+        _ => "NULL".to_string(),
+    };
+    let columns: Vec<&String> = table_columns
+        .iter()
+        .map(|(column, _)| column)
         .filter(|c| !c.eq_ignore_ascii_case(&geom_col) && !c.eq_ignore_ascii_case("fid"))
         .collect();
 
@@ -88,7 +103,7 @@ pub fn read_geopackage(
     }
 
     let col_list: String = columns.iter().map(|c| format!(", \"{c}\"")).collect();
-    let query = format!("SELECT \"{geom_col}\"{col_list} FROM \"{table_name}\"");
+    let query = format!("SELECT \"{geom_col}\", {id_expression}{col_list} FROM \"{table_name}\"");
 
     let source_error = |message: String| PipelineError::Source {
         name: "geopackage".into(),
@@ -110,12 +125,17 @@ pub fn read_geopackage(
             source_error(format!("layer '{table_name}' row {row_number}: {message}"))
         })?;
 
+        let id = match row.get_ref(1).map_err(sqlite_error)? {
+            ValueRef::Integer(fid) => Some(FeatureId::Number(fid.into())),
+            _ => None,
+        };
         let mut properties = HashMap::new();
         for (i, column) in columns.iter().enumerate() {
-            let cell = row.get_ref(i + 1).map_err(sqlite_error)?;
-            properties.insert(column.clone(), sql_to_value(cell));
+            let cell = row.get_ref(i + 2).map_err(sqlite_error)?;
+            properties.insert((*column).clone(), sql_to_value(cell));
         }
         features.push(Feature {
+            id,
             geometry,
             properties,
         });
@@ -196,17 +216,64 @@ fn sink_err(e: impl std::fmt::Display) -> PipelineError {
     }
 }
 
+fn fid(id: &FeatureId) -> Option<u64> {
+    match id {
+        FeatureId::Number(number) => u64::try_from(number.as_i64()?).ok(),
+        FeatureId::String(_) => None,
+    }
+}
+
+fn ids_as_fids(features: &[Feature]) -> Option<Vec<u64>> {
+    let mut taken = HashSet::new();
+    for id in features.iter().filter_map(|feature| feature.id.as_ref()) {
+        if !taken.insert(fid(id)?) {
+            return None;
+        }
+    }
+    let mut free = (0..).filter(|number| !taken.contains(number));
+    features
+        .iter()
+        .map(|feature| match &feature.id {
+            Some(id) => fid(id),
+            None => free.next(),
+        })
+        .collect()
+}
+
+fn insert_id_property(
+    properties: &mut HashMap<String, serde_json::Value>,
+    id: &FeatureId,
+) -> Result<(), PipelineError> {
+    let id = serde_json::Value::from(id.clone());
+    if let Some(property) = properties.get("id")
+        && *property != id
+    {
+        return Err(sink_err(format!(
+            "feature id {id} goes in the column 'id', and its property 'id' is {property}, rename or \
+             drop the property"
+        )));
+    }
+    properties.insert("id".into(), id);
+    Ok(())
+}
+
 pub fn write_geopackage(
     path: &Path,
     fc: &FeatureCollection,
     table: &str,
 ) -> Result<(), PipelineError> {
-    let features = fc
-        .features
-        .iter()
-        .enumerate()
-        .map(|(id, feature)| vector_feature(id as u64, feature))
-        .collect::<Result<Vec<_>, _>>()?;
+    let fids = ids_as_fids(&fc.features);
+    let mut features = Vec::with_capacity(fc.len());
+    for (index, feature) in fc.features.iter().enumerate() {
+        let fid = fids.as_ref().map_or(index as u64, |fids| fids[index]);
+        let mut row = vector_feature(fid, feature)?;
+        if fids.is_none()
+            && let Some(id) = &feature.id
+        {
+            insert_id_property(&mut row.properties, id)?;
+        }
+        features.push(row);
+    }
     crate::formats::create_parent_dir(path).map_err(sink_err)?;
     geoplumb::elements::write_geopackage(path, table, &features, &fc.crs_or_wgs84())
         .map_err(sink_err)

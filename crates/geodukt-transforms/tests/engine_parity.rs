@@ -50,6 +50,7 @@ fn rect(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Ring {
 
 fn feature(geometry: FeatureGeometry, kind: &str, n: i64) -> Feature {
     Feature {
+        id: None,
         geometry,
         properties: Properties::from([
             ("kind".into(), Value::String(kind.into())),
@@ -295,6 +296,7 @@ fn test_numbers_and_booleans_match_the_same_features_on_both_paths() {
             .iter()
             .enumerate()
             .map(|(x, value)| Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(x as f64, 0.0)),
                 properties: Properties::from([("n".into(), value.clone())]),
             })

@@ -55,7 +55,7 @@ const FORMATS: &[FormatSpec] = &[
         reads: true,
         writes: true,
         fields: &["path", "layer"],
-        description: "GeoPackage layer, keeps geometry, attribute types, and the CRS",
+        description: "GeoPackage layer, keeps geometry, feature ids, attribute types, and the CRS",
     },
     FormatSpec {
         name: "shapefile",

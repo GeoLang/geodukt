@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them with `execute_batch`, so a manifest could run any SQL, `ATTACH` included.
 
 ### Fixed
+- 2026-12-21: feature ids, strings and numbers, go from source to sink. GeoJSON
+  ids and GeoPackage primary keys were read and then dropped, and a GeoPackage
+  sink numbered its rows from 0. `dissolve` output has no ids. CSV and shapefile
+  have no field for one.
 - 2026-12-17: a GeoJSON sink writes EPSG:4326, reprojecting a layer in another
   CRS, where meters were written and read back as degrees. A NaN or infinite
   property fails the write, where it was written as 0.

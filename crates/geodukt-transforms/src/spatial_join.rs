@@ -82,6 +82,7 @@ impl TransformOp for SpatialJoinTransform {
                     }
                 }
                 Feature {
+                    id: f.id.clone(),
                     geometry: f.geometry.clone(),
                     properties: props,
                 }
@@ -321,6 +322,7 @@ mod tests {
     fn test_spatial_join_intersects() {
         let join_fc = FeatureCollection::new(
             vec![Feature {
+                id: None,
                 geometry: FeatureGeometry::Polygon(square(0.0, 10.0)),
                 properties: HashMap::from([("zone".into(), Value::String("residential".into()))]),
             }],
@@ -329,10 +331,12 @@ mod tests {
 
         let input_features = vec![
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(5.0, 5.0)),
                 properties: HashMap::from([("id".into(), Value::Integer(1))]),
             },
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(20.0, 20.0)),
                 properties: HashMap::from([("id".into(), Value::Integer(2))]),
             },
@@ -404,6 +408,7 @@ mod tests {
     fn collection(geometry: FeatureGeometry, name: &str) -> FeatureCollection {
         FeatureCollection::new(
             vec![Feature {
+                id: None,
                 geometry,
                 properties: HashMap::from([("name".into(), Value::String(name.into()))]),
             }],

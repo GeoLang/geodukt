@@ -223,6 +223,7 @@ mod tests {
     fn test_quality_rules() {
         let features = vec![
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Polygon(Polygon::new(
                     Ring::new(vec![
                         Coord::new(0.0, 0.0),
@@ -236,6 +237,7 @@ mod tests {
                 properties: HashMap::from([("id".into(), Value::Integer(1))]),
             },
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
                 properties: HashMap::from([("id".into(), Value::Integer(2))]),
             },
@@ -256,6 +258,7 @@ mod tests {
     #[test]
     fn test_geometry_type_check() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::new(),
         }];

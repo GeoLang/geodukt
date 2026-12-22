@@ -191,6 +191,7 @@ mod tests {
     fn sample_fc() -> FeatureCollection {
         let features = vec![
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
                 properties: HashMap::from([
                     ("name".to_string(), Value::String("foo".to_string())),
@@ -199,6 +200,7 @@ mod tests {
                 ]),
             },
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(3.0, 4.0)),
                 properties: HashMap::from([
                     ("name".to_string(), Value::String("bar".to_string())),

@@ -19,7 +19,7 @@ use projicio_core::iso19111::{WktDialect, WktLayout};
 use shapefile::dbase::{FieldName, FieldValue, Record, TableWriterBuilder};
 use shapefile::record::EsriShape;
 
-use crate::geojson_io::features_with_geometry;
+use crate::geojson_io::features_without_row_numbers;
 
 fn source_err(message: impl Into<String>) -> PipelineError {
     PipelineError::Source {
@@ -57,7 +57,7 @@ pub fn read_shapefile(path: &Path, crs: Option<Crs>) -> Result<FeatureCollection
     let (collection, crs) =
         geoplumb::elements::read_shapefile(path, crs).map_err(|e| source_err(e.to_string()))?;
     Ok(FeatureCollection::new(
-        features_with_geometry(collection),
+        features_without_row_numbers(collection),
         Some(crs),
     ))
 }
@@ -471,6 +471,7 @@ mod tests {
 
     fn feature(geometry: FeatureGeometry, props: &[(&str, Value)]) -> Feature {
         Feature {
+            id: None,
             geometry,
             properties: props
                 .iter()

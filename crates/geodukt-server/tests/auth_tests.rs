@@ -32,7 +32,7 @@ fn claims_token(claims: serde_json::Value) -> String {
     jsonwebtoken::encode(
         &jsonwebtoken::Header::default(),
         &claims,
-        &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes()),
+        &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
     )
     .unwrap()
 }
@@ -339,7 +339,7 @@ async fn token_signed_with_another_secret_is_rejected() {
             "exp": usize::MAX,
             "role": "admin",
         }),
-        &jsonwebtoken::EncodingKey::from_secret(b"a-completely-different-secret-val"),
+        &jsonwebtoken::EncodingKey::from_secret(b"a-completely-different-secret-val").unwrap(),
     )
     .unwrap();
 

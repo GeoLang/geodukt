@@ -12,9 +12,9 @@ csv = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-shapefile = "0.6"
+shapefile = "0.9"
 rusqlite = { version = "0.43", features = ["bundled"] }
-projicio-core = "0.7.0"
+projicio-core = "0.8.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

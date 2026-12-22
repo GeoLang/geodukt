@@ -66,7 +66,7 @@ fn token_for(subject: &str) -> String {
             "exp": now + TOKEN_LIFETIME_SECONDS,
             "role": EDITOR_ROLE,
         }),
-        &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes()),
+        &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
     )
     .unwrap()
 }
@@ -237,6 +237,7 @@ async fn a_symlink_pointing_out_of_the_callers_directory_is_refused() {
 
 fn write_point_shapefile(path: &Path, name: &str) {
     let feature = Feature {
+        id: None,
         geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
         properties: HashMap::from([("name".to_string(), Value::String(name.to_string()))]),
     };

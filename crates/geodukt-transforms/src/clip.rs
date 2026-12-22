@@ -63,6 +63,7 @@ impl TransformOp for ClipTransform {
             .iter()
             .filter_map(|f| {
                 Some(Feature {
+                    id: f.id.clone(),
                     geometry: clip_to_boundary(&f.geometry, &clip)?,
                     properties: f.properties.clone(),
                 })
@@ -90,6 +91,7 @@ mod tests {
 
     fn feature(geometry: FeatureGeometry) -> Feature {
         Feature {
+            id: None,
             geometry,
             properties: HashMap::new(),
         }

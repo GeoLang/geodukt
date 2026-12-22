@@ -41,6 +41,7 @@ pub(crate) fn features_with_geometry(collection: geojson::FeatureCollection) -> 
         .into_iter()
         .filter_map(|f| {
             Some(Feature {
+                id: f.id,
                 geometry: f.geometry?,
                 properties: f
                     .properties
@@ -48,6 +49,17 @@ pub(crate) fn features_with_geometry(collection: geojson::FeatureCollection) -> 
                     .map(|(k, v)| (k.clone(), json_to_value(v)))
                     .collect(),
             })
+        })
+        .collect()
+}
+
+pub(crate) fn features_without_row_numbers(collection: geojson::FeatureCollection) -> Vec<Feature> {
+    // geoplumb's read_csv and read_shapefile give each feature its row number as an id
+    features_with_geometry(collection)
+        .into_iter()
+        .map(|feature| Feature {
+            id: None,
+            ..feature
         })
         .collect()
 }
@@ -98,7 +110,7 @@ impl SinkWriter for GeoJsonWriter {
                 })
                 .collect::<Result<HashMap<_, _>, PipelineError>>()?;
             features.push(geojson::Feature {
-                id: None,
+                id: feature.id.clone(),
                 geometry: Some(geometry),
                 properties,
             });
@@ -190,6 +202,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.geojson").display().to_string();
         let feature = Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(x, y)),
             properties: HashMap::from([("value".to_string(), Value::Float(value))]),
         };

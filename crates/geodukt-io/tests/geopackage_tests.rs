@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use geodukt_core::feature::{Feature, FeatureCollection, Value};
+use geodukt_core::feature::{Feature, FeatureCollection, FeatureId, Value};
 use geodukt_core::geometry::{
     Coord, FeatureGeometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
     Ring, equals,
@@ -25,10 +25,12 @@ fn test_geopackage_roundtrip() {
 
     let features = vec![
         Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: props.clone(),
         },
         Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(3.0, 4.0)),
             properties: props.clone(),
         },
@@ -59,6 +61,7 @@ fn test_geopackage_auto_table_detection() {
 
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: props,
         }],
@@ -98,10 +101,12 @@ fn test_geopackage_preserves_geometry_and_crs() {
     let fc = FeatureCollection::new(
         vec![
             Feature {
+                id: None,
                 geometry: polygon.clone(),
                 properties: HashMap::new(),
             },
             Feature {
+                id: None,
                 geometry: line.clone(),
                 properties: HashMap::new(),
             },
@@ -124,6 +129,7 @@ fn test_geopackage_preserves_attribute_types() {
     let fc = FeatureCollection::new(
         vec![
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(1.0, 1.0)),
                 properties: HashMap::from([
                     ("label".into(), Value::String("first".into())),
@@ -133,6 +139,7 @@ fn test_geopackage_preserves_attribute_types() {
             },
             // second feature omits a key, so the column must come back null
             Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(2.0, 2.0)),
                 properties: HashMap::from([("count".into(), Value::Integer(9))]),
             },
@@ -162,6 +169,7 @@ fn test_geopackage_declares_geometry_type() {
 
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::new(),
         }],
@@ -187,6 +195,7 @@ fn test_geopackage_write_replaces_layer() {
 
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 1.0)),
             properties: HashMap::from([("id".into(), Value::Integer(1))]),
         }],
@@ -222,6 +231,7 @@ fn test_geopackage_failed_write_keeps_the_previous_file() {
 
     let clashing = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([
                 ("Name".to_string(), Value::String("a".into())),
@@ -267,6 +277,7 @@ fn test_geopackage_write_refuses_a_non_finite_float() {
     let path = dir.path().join("nan.gpkg");
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([("ratio".to_string(), Value::Float(f64::NAN))]),
         }],
@@ -333,6 +344,7 @@ fn test_geopackage_wkb_roundtrips_every_geometry_type() {
         geometries
             .iter()
             .map(|g| Feature {
+                id: None,
                 geometry: g.clone(),
                 properties: HashMap::new(),
             })
@@ -355,6 +367,7 @@ fn test_geopackage_wkb_roundtrips_every_geometry_type() {
 fn one_point_with(key: &str) -> FeatureCollection {
     FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([(key.to_string(), Value::Integer(1))]),
         }],
@@ -369,6 +382,7 @@ fn test_geopackage_roundtrips_a_layer_name_and_key_with_punctuation() {
 
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([(
                 "addr:street".to_string(),
@@ -492,6 +506,7 @@ fn test_geopackage_write_drops_keys_naming_the_reserved_columns_in_any_case() {
     let path = dir.path().join("reserved.gpkg");
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([
                 ("Fid".to_string(), Value::Integer(9)),
@@ -607,6 +622,7 @@ fn test_geopackage_write_refuses_keys_that_differ_only_by_case() {
     let path = dir.path().join("case.gpkg");
     let fc = FeatureCollection::new(
         vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(1.0, 2.0)),
             properties: HashMap::from([
                 ("Name".to_string(), Value::String("a".into())),
@@ -624,4 +640,65 @@ fn test_geopackage_write_refuses_keys_that_differ_only_by_case() {
         "{error}"
     );
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn test_geopackage_id_is_the_primary_key_whatever_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let blob =
+        topoi_core::write_geopackage_geometry(&FeatureGeometry::Point(Point::new(1.0, 2.0)), 4326);
+    for (table_columns, id) in [
+        ("ogc_fid INTEGER PRIMARY KEY, geom BLOB", Some(41.into())),
+        ("ogc_fid INTEGER, geom BLOB", None),
+        (
+            "ogc_fid INTEGER, geom BLOB, part INTEGER, PRIMARY KEY (ogc_fid, part)",
+            None,
+        ),
+    ] {
+        let path = dir.path().join("foreign.gpkg");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
+             CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);
+             INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
+             INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom');
+             CREATE TABLE pois ({table_columns});"
+        ))
+        .unwrap();
+        conn.execute("INSERT INTO pois (ogc_fid, geom) VALUES (41, ?1)", [&blob])
+            .unwrap();
+        drop(conn);
+
+        let back = read_geopackage(&path, None).unwrap();
+        assert_eq!(back.features[0].id, id, "{table_columns}");
+        assert_eq!(
+            back.features[0].properties.get("ogc_fid"),
+            Some(&Value::Integer(41))
+        );
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
+fn test_geopackage_write_refuses_an_id_property_that_is_not_the_text_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clash.gpkg");
+    let mut fc = one_point_with("id");
+    fc.features[0].id = Some(FeatureId::String("a7".into()));
+
+    let error = write_geopackage(&path, &fc, "layer")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("feature id \"a7\""), "{error}");
+    assert!(!path.exists());
+
+    fc.features[0]
+        .properties
+        .insert("id".into(), Value::String("a7".into()));
+    write_geopackage(&path, &fc, "layer").unwrap();
+    let back = read_geopackage(&path, Some("layer")).unwrap();
+    assert_eq!(
+        back.features[0].properties,
+        HashMap::from([("id".to_string(), Value::String("a7".into()))])
+    );
 }

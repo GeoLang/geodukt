@@ -14,7 +14,7 @@ use geoplumb::elements::{
 use geoplumb::{Bbox, Crs, Engine, Graph, NodeId, Transform as Element, VectorChunk, WindowReq};
 
 use crate::dag::Node;
-use crate::feature::{Feature, FeatureCollection, Properties, Value};
+use crate::feature::{Feature, FeatureCollection, FeatureId, Properties, Value};
 use crate::geometry::{self, Coord, MultiPolygon, Polygon, Ring};
 use crate::manifest::{Source, Transform};
 use crate::pipeline::{PipelineError, TransformOp};
@@ -32,6 +32,7 @@ struct EngineRun {
     /// the source extent, which none of the mappable operations grows
     extent: Bbox,
     crs: Option<Crs>,
+    source_feature_ids: Vec<Option<FeatureId>>,
 }
 
 /// Which nodes of a run go on the engine, and the engines holding them.
@@ -138,6 +139,7 @@ impl EngineRouter {
             nodes,
             extent,
             crs: fc.crs.clone(),
+            source_feature_ids: fc.features.iter().map(|f| f.id.clone()).collect(),
         });
         Ok(true)
     }
@@ -183,7 +185,7 @@ impl EngineRouter {
             .collect::<HashSet<u64>>()
             .len();
         let collection = materialize
-            .then(|| collection_from(&chunk.dissolve(), name, &run.crs))
+            .then(|| collection_from(&chunk.dissolve(), name, run))
             .transpose()?;
         Ok((count, collection))
     }
@@ -427,6 +429,7 @@ fn engine_collection(fc: &FeatureCollection) -> Option<topoi_core::geojson::Feat
                 .map(|(k, v)| Some((k.clone(), to_json(v)?)))
                 .collect::<Option<HashMap<String, serde_json::Value>>>()?;
             Some(topoi_core::geojson::Feature {
+                // geoplumb's VecSrc numbers features without an id by position
                 id: None,
                 geometry: Some(f.geometry.clone()),
                 properties,
@@ -441,7 +444,7 @@ fn engine_collection(fc: &FeatureCollection) -> Option<topoi_core::geojson::Feat
 fn collection_from(
     chunk: &VectorChunk,
     name: &str,
-    crs: &Option<Crs>,
+    run: &EngineRun,
 ) -> Result<FeatureCollection, PipelineError> {
     let mut features = Vec::with_capacity(chunk.features.len());
     for f in &chunk.features {
@@ -454,11 +457,12 @@ fn collection_from(
             properties.insert(k.clone(), value);
         }
         features.push(Feature {
+            id: run.source_feature_ids[f.id as usize].clone(),
             geometry: f.geometry.clone(),
             properties,
         });
     }
-    Ok(FeatureCollection::new(features, crs.clone()))
+    Ok(FeatureCollection::new(features, run.crs.clone()))
 }
 
 #[cfg(test)]
@@ -470,6 +474,7 @@ mod tests {
 
     fn point(x: f64, y: f64, kind: &str) -> Feature {
         Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(x, y)),
             properties: Properties::from([
                 ("kind".into(), Value::String(kind.into())),
@@ -899,6 +904,7 @@ expressions = {expressions}
         let coords: Vec<Coord> = (0..2000).map(|i| Coord::new(i as f64, 0.0)).collect();
         let fc = FeatureCollection::new(
             vec![Feature {
+                id: None,
                 geometry: FeatureGeometry::LineString(LineString::new(coords.clone())),
                 properties: Properties::from([("kind".into(), Value::String("road".into()))]),
             }],

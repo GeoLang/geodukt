@@ -92,6 +92,7 @@ fn parse_input(input: &serde_json::Value) -> Result<FeatureCollection, GpError> 
         .into_iter()
         .filter_map(|f| {
             Some(Feature {
+                id: f.id,
                 geometry: f.geometry?,
                 properties: f
                     .properties
@@ -124,7 +125,7 @@ fn features_to_geojson(fc: &FeatureCollection) -> serde_json::Value {
         .features
         .iter()
         .map(|f| geojson::Feature {
-            id: None,
+            id: f.id.clone(),
             geometry: Some(f.geometry.clone()),
             properties: f
                 .properties
@@ -613,5 +614,39 @@ mod tests {
             .await
             .unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("max_y"));
+    }
+
+    #[tokio::test]
+    async fn test_a_tool_returns_the_ids_of_its_input() {
+        let feature = |id: serde_json::Value| {
+            serde_json::json!({
+                "type": "Feature",
+                "id": id,
+                "geometry": {"type": "Point", "coordinates": [0.0, 0.0]},
+                "properties": {}
+            })
+        };
+        let body = serde_json::json!({
+            "input": {
+                "type": "FeatureCollection",
+                "features": [feature("a7".into()), feature(9.into())]
+            },
+            "params": {}
+        });
+        let request = Request::builder()
+            .method("POST")
+            .uri("/centroid")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+
+        let response = test_router().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["output"]["features"][0]["id"], "a7");
+        assert_eq!(body["output"]["features"][1]["id"], 9);
     }
 }

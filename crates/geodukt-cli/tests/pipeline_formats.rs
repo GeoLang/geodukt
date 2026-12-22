@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use geodukt_core::feature::{Crs, Feature, FeatureCollection, Value};
+use geodukt_core::feature::{Crs, Feature, FeatureCollection, FeatureId, Value};
 use geodukt_core::geometry::{Coord, FeatureGeometry, Point, Polygon, equals};
 use geodukt_core::manifest::Manifest;
 use geodukt_core::pipeline::Pipeline;
@@ -33,6 +33,7 @@ fn square(offset: f64) -> FeatureGeometry {
 
 fn parcel(offset: f64, name: &str, id: i64, area: f64) -> Feature {
     Feature {
+        id: None,
         geometry: square(offset),
         properties: HashMap::from([
             ("name".to_string(), Value::String(name.to_string())),
@@ -346,6 +347,7 @@ fn test_spatial_join_reads_a_filter_and_a_source_that_ran_on_geoplumb() {
         "sites.gpkg",
         [1.0, 11.0]
             .map(|position| Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(position, position)),
                 properties: HashMap::from([("position".to_string(), Value::Float(position))]),
             })
@@ -633,4 +635,217 @@ path = "{output}"
     let message = err.to_string();
     assert!(message.contains("cannot write a Polygon"), "{message}");
     assert!(!Path::new(&dir.path().join("out.csv")).exists());
+}
+
+fn convert(input: (&str, &Path), transforms: &str, last: &str, output: (&str, &Path)) {
+    run(&format!(
+        r#"
+[project]
+name = "ids"
+
+[[source]]
+name = "in"
+format = "{}"
+path = '{}'
+{transforms}
+[[sink]]
+name = "out"
+input = "{last}"
+format = "{}"
+path = '{}'
+"#,
+        input.0,
+        input.1.display(),
+        output.0,
+        output.1.display()
+    ));
+}
+
+fn geojson_with_ids(path: &Path, ids: &[serde_json::Value]) {
+    let features: Vec<serde_json::Value> = ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let position = index as f64;
+            let mut feature = serde_json::json!({
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [position, position]},
+                "properties": {"position": position, "group": "all"}
+            });
+            if !id.is_null() {
+                feature["id"] = id.clone();
+            }
+            feature
+        })
+        .collect();
+    let collection = serde_json::json!({"type": "FeatureCollection", "features": features});
+    std::fs::write(path, collection.to_string()).unwrap();
+}
+
+fn geojson_features(path: &Path) -> Vec<serde_json::Value> {
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    written["features"].as_array().unwrap().clone()
+}
+
+fn geojson_ids(path: &Path) -> Vec<serde_json::Value> {
+    geojson_features(path)
+        .iter()
+        .map(|feature| feature["id"].clone())
+        .collect()
+}
+
+#[test]
+fn test_ids_pass_through_every_one_to_one_transform() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.geojson");
+    let output = dir.path().join("out.geojson");
+    let ids = [
+        serde_json::json!("a7"),
+        serde_json::json!(9),
+        serde_json::Value::Null,
+        serde_json::json!(-2),
+    ];
+    geojson_with_ids(&input, &ids);
+
+    let all = &ids[..];
+    for (operation, parameters, expected) in [
+        ("reproject", r#"to_crs = "EPSG:3857""#, all),
+        ("buffer", "distance = 10.0", all),
+        ("simplify", "epsilon = 0.1", all),
+        ("centroid", "", all),
+        ("expression", r#"expressions.double = "position * 2""#, all),
+        ("expression", r#"expressions.kind = "$geom_type""#, all),
+        ("schema_map", r#"rename.position = "place""#, all),
+        ("spatial_join", r#"join = "in""#, all),
+        ("filter", "field = \"position\"\nequals = 1.0", &ids[1..2]),
+        (
+            "clip",
+            "min_x = 0.5\nmin_y = 0.5\nmax_x = 9.0\nmax_y = 9.0",
+            &ids[1..],
+        ),
+    ] {
+        let step = |name: &str, input: &str, operation: &str, parameters: &str| {
+            format!(
+                "[[transform]]\nname = \"{name}\"\ninput = \"{input}\"\noperation = \"{operation}\"\n{parameters}\n"
+            )
+        };
+        let after_source = step("step", "in", operation, parameters);
+        // centroid is not an engine element, so the step under it runs off the engine
+        let after_centroid =
+            step("first", "in", "centroid", "") + &step("step", "first", operation, parameters);
+        for transforms in [after_source, after_centroid] {
+            convert(
+                ("geojson", &input),
+                &transforms,
+                "step",
+                ("geojson", &output),
+            );
+            assert_eq!(geojson_ids(&output), expected, "{transforms}");
+        }
+    }
+
+    let dissolve = "[[transform]]\nname = \"step\"\ninput = \"in\"\noperation = \"dissolve\"\ngroup_by = \"group\"\n";
+    convert(("geojson", &input), dissolve, "step", ("geojson", &output));
+    let dissolved = geojson_features(&output);
+    assert_eq!(dissolved.len(), 1);
+    assert_eq!(dissolved[0].get("id"), None);
+}
+
+#[test]
+fn test_whole_number_ids_are_the_geopackage_fid() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.geojson");
+    let package = dir.path().join("layer.gpkg");
+    let output = dir.path().join("out.geojson");
+    let ids = [
+        serde_json::json!(30),
+        serde_json::json!(0),
+        serde_json::Value::Null,
+        serde_json::json!(5),
+    ];
+    geojson_with_ids(&input, &ids);
+
+    convert(("geojson", &input), "", "in", ("geopackage", &package));
+    convert(("geopackage", &package), "", "in", ("geojson", &output));
+
+    let mut id_by_position: Vec<(f64, serde_json::Value)> = geojson_features(&output)
+        .iter()
+        .map(|feature| {
+            assert_eq!(feature["properties"].get("id"), None);
+            (
+                feature["properties"]["position"].as_f64().unwrap(),
+                feature["id"].clone(),
+            )
+        })
+        .collect();
+    id_by_position.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(
+        id_by_position,
+        [
+            (0.0, serde_json::json!(30)),
+            (1.0, serde_json::json!(0)),
+            (2.0, serde_json::json!(1)),
+            (3.0, serde_json::json!(5)),
+        ]
+    );
+}
+
+#[test]
+fn test_ids_that_cannot_be_a_fid_go_in_an_id_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.geojson");
+    let package = dir.path().join("layer.gpkg");
+    let text = |id: &str| Some(Value::String(id.into()));
+    let integer = |id: i64| Some(Value::Integer(id));
+    for (ids, column) in [
+        (
+            serde_json::json!(["way/1", "b"]),
+            [text("way/1"), text("b")],
+        ),
+        (serde_json::json!(["a", 7]), [text("a"), text("7")]),
+        (serde_json::json!([7, 7]), [integer(7), integer(7)]),
+        (serde_json::json!([-7, 9]), [integer(-7), integer(9)]),
+        (
+            serde_json::json!([7.5, 9.25]),
+            [Some(Value::Float(7.5)), Some(Value::Float(9.25))],
+        ),
+    ] {
+        geojson_with_ids(&input, ids.as_array().unwrap());
+        convert(("geojson", &input), "", "in", ("geopackage", &package));
+        let written = read_geopackage(&package, None).unwrap();
+        let rows: Vec<_> = written
+            .features
+            .iter()
+            .map(|feature| (feature.id.clone(), feature.properties.get("id").cloned()))
+            .collect();
+        let [first, second] = column;
+        assert_eq!(
+            rows,
+            [
+                (Some(FeatureId::from(0)), first),
+                (Some(FeatureId::from(1)), second)
+            ],
+            "{ids}"
+        );
+    }
+}
+
+#[test]
+fn test_csv_and_shapefile_have_no_feature_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.geojson");
+    let output = dir.path().join("out.geojson");
+    geojson_with_ids(&input, &[serde_json::json!("a7"), serde_json::json!(9)]);
+    for (format, file) in [("csv", "points.csv"), ("shapefile", "points.shp")] {
+        let file = dir.path().join(file);
+        convert(("geojson", &input), "", "in", (format, &file));
+        convert((format, &file), "", "in", ("geojson", &output));
+        let features = geojson_features(&output);
+        assert_eq!(features.len(), 2);
+        for feature in features {
+            assert_eq!(feature.get("id"), None, "{format}");
+            assert_eq!(feature["properties"].get("id"), None, "{format}");
+        }
+    }
 }

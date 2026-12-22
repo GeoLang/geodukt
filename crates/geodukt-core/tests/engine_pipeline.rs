@@ -14,6 +14,7 @@ use geoplumb::Crs;
 
 fn square(x: f64, kind: &str) -> Feature {
     Feature {
+        id: None,
         geometry: FeatureGeometry::Polygon(Polygon::new(
             Ring::new(vec![
                 Coord::new(x, 0.0),
@@ -298,6 +299,7 @@ path = "out.geojson"
 fn unclosed_road() -> Feature {
     // geoplumb's clip keeps a ring with area, and geodukt's quality check rejects one under four coordinates
     Feature {
+        id: None,
         geometry: FeatureGeometry::Polygon(Polygon::new(
             Ring::new(vec![
                 Coord::new(0.0, 0.0),

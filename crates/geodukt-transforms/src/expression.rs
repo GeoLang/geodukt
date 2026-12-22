@@ -88,6 +88,7 @@ impl TransformOp for ExpressionTransform {
                     );
                 }
                 Ok(Feature {
+                    id: f.id.clone(),
                     geometry: f.geometry.clone(),
                     properties,
                 })
@@ -121,6 +122,7 @@ mod tests {
             vec![],
         );
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Polygon(poly),
             properties: HashMap::new(),
         }];
@@ -147,6 +149,7 @@ mod tests {
     #[test]
     fn test_expression_arithmetic() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::from([("population".into(), Value::Integer(1000))]),
         }];
@@ -170,6 +173,7 @@ mod tests {
     #[test]
     fn test_expression_names_a_property_with_no_json_form() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::from([("bad".into(), Value::Float(f64::NAN))]),
         }];
@@ -189,6 +193,7 @@ mod tests {
             Coord::new(1.0, 1.0),
         ]);
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Polygon(parcel),
             properties: HashMap::from([("population".into(), Value::Integer(1000))]),
         }];

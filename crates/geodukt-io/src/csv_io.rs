@@ -18,7 +18,7 @@ use geodukt_core::manifest::Sink;
 use geodukt_core::pipeline::{PipelineError, SinkWriter};
 use geoplumb::Crs;
 
-use crate::geojson_io::features_with_geometry;
+use crate::geojson_io::features_without_row_numbers;
 
 /// Header of the column holding the point longitude.
 const LON_COLUMN: &str = "lon";
@@ -45,7 +45,7 @@ pub fn read_csv(path: &Path, crs: Option<Crs>) -> Result<FeatureCollection, Pipe
     let collection = geoplumb::elements::read_csv(path, x_column, y_column)
         .map_err(|e| source_err(e.to_string()))?;
     Ok(FeatureCollection::new(
-        features_with_geometry(collection),
+        features_without_row_numbers(collection),
         Some(crs.unwrap_or_else(Crs::wgs84)),
     ))
 }
@@ -235,6 +235,7 @@ mod tests {
 
     fn feature(x: f64, y: f64, props: &[(&str, Value)]) -> Feature {
         Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(x, y)),
             properties: props
                 .iter()
@@ -374,6 +375,7 @@ mod tests {
         ]));
         let fc = FeatureCollection::new(
             vec![Feature {
+                id: None,
                 geometry: polygon,
                 properties: HashMap::new(),
             }],

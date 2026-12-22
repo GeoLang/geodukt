@@ -70,6 +70,7 @@ impl TransformOp for SchemaMapTransform {
                 }
 
                 Feature {
+                    id: f.id.clone(),
                     geometry: f.geometry.clone(),
                     properties: props,
                 }
@@ -102,6 +103,7 @@ mod tests {
     #[test]
     fn test_schema_map() {
         let features = vec![Feature {
+            id: None,
             geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
             properties: HashMap::from([
                 ("old_name".into(), Value::String("hello".into())),
@@ -139,6 +141,7 @@ mod tests {
     fn test_schema_map_that_changes_nothing_fails_loud() {
         let fc = FeatureCollection::new(
             vec![Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point::new(0.0, 0.0)),
                 properties: HashMap::new(),
             }],

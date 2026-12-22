@@ -68,6 +68,7 @@ fn buffer_collection(
             project(&plane.to_crs, c)
         })?;
         features.push(Feature {
+            id: feature.id.clone(),
             geometry,
             properties: feature.properties.clone(),
         });
@@ -133,6 +134,7 @@ mod tests {
     fn fc(geometry: FeatureGeometry) -> FeatureCollection {
         FeatureCollection::new(
             vec![Feature {
+                id: None,
                 geometry,
                 properties: HashMap::from([("id".into(), Value::Integer(1))]),
             }],
@@ -315,6 +317,7 @@ mod tests {
         let features = points
             .iter()
             .map(|point| Feature {
+                id: None,
                 geometry: FeatureGeometry::Point(Point(*point)),
                 properties: HashMap::new(),
             })
