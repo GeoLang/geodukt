@@ -21,7 +21,7 @@ Geodukt resolves the dependencies between sources, transforms and sinks, runs th
   - `incremental = true` hashes the manifest, the source files and the outputs into `.geodukt/incremental.json` and skips the run when none changed. The `.shx`, `.dbf`, `.prj` and `.cpg` beside a shapefile and the `-wal` beside a GeoPackage count as part of it.
   - `lineage = true` writes `.geodukt/lineage.json` after a successful run. Feature index mappings are recorded only for operations that keep feature order. Filter, clip and dissolve record node-level provenance.
   - `.geodukt/` is created in the working directory, not beside the manifest.
-- **REST API**: `/validate` checks a manifest without running it, `/operations` lists every operation and format a manifest may name, `/run` and `/runs` execute and record runs, `/gp/*` runs single operations over GeoJSON, and `/statistics` tests a column for clusters.
+- **REST API**: `/validate` checks a manifest without running it, `/operations` lists every operation and format a manifest may name, `/run` and `/runs` execute and record runs, `/gp/*` runs single operations over GeoJSON, and `/statistics` tests a column for clusters or fits a regression.
 
 ## Quick Start
 
@@ -182,7 +182,7 @@ composes manifests and checks them before running.
 | GET | `/runs/{id}` | one run, including the manifest it ran |
 | GET | `/gp/catalog` | the operations exposed as single tools |
 | POST | `/gp/{tool}` | run one operation over GeoJSON in the request body |
-| POST | `/statistics` | Moran's I, local Moran's I or Getis-Ord Gi* of one column |
+| POST | `/statistics` | OLS or GWR regression, or Moran's I, local Moran's I or Getis-Ord Gi* of one column |
 
 | variable | meaning |
 |----------|---------|
@@ -405,9 +405,9 @@ Feature>, "params": {...}}` and returns `{"tool": ..., "feature_count": ..., "ou
 
 ### POST /statistics
 
-Tests whether a column has clusters, with
-[nubis](https://github.com/GeoLang/nubis). `method` is `morans_i`,
-`local_morans_i` or `getis_ord_gi_star`:
+Fits a regression or tests whether a column has clusters, with
+[nubis](https://github.com/GeoLang/nubis). `method` is `ols`, `gwr`, `morans_i`,
+`local_morans_i` or `getis_ord_gi_star`. The last three take one `value` column:
 
 ```json
 {
@@ -418,11 +418,14 @@ Tests whether a column has clusters, with
 }
 ```
 
-The body has one coordinate pair and one number per feature, null where one is
-missing. The nubis README describes the request and the response. The response
+`ols` and `gwr` take `dependent` and `explanatory` columns in place of `value`.
+The body has one coordinate pair and one value per column and feature, null where
+one is missing. The nubis README describes the request and the response. The response
 has `columns`, each a name and one value per feature, and `report`.
 
-- Up to 50,000 features and an 8 MB body. Over 8 MB is 413.
+- Up to 50,000 features, or 20,000 for `gwr`, and a 16 MB body. Over 16 MB is 413.
+- `gwr` uses every core. A bandwidth search over 20,000 features and 10 columns took
+  up to 64 seconds on 4 cores.
 - A request that cannot be computed is 400 with the reason as text.
 - One run at a time. A request that waits 60 seconds for its turn is 503.
 

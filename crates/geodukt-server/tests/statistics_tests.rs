@@ -19,6 +19,35 @@ fn two_pairs() -> Value {
     })
 }
 
+fn georgia_regression(method: &str) -> Value {
+    let mut lines = include_str!("data/georgia.csv").lines();
+    let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let rows: Vec<Vec<f64>> = lines
+        .map(|line| {
+            line.split(',')
+                .map(|value| value.parse().unwrap())
+                .collect()
+        })
+        .collect();
+    let values = |name: &str| -> Vec<f64> {
+        let index = header.iter().position(|column| *column == name).unwrap();
+        rows.iter().map(|row| row[index]).collect()
+    };
+    let column = |name: &str| json!({ "name": name, "numbers": values(name) });
+    let coordinates: Vec<[f64; 2]> = values("X")
+        .into_iter()
+        .zip(values("Y"))
+        .map(|(x, y)| [x, y])
+        .collect();
+    json!({
+        "method": method,
+        "locations": { "coordinates": coordinates, "distance": "planar" },
+        "neighbours": { "nearest": 8 },
+        "dependent": column("PctBach"),
+        "explanatory": [column("PctRural"), column("PctPov"), column("PctBlack")]
+    })
+}
+
 async fn post(app: axum::Router, body: String, claims: Option<Value>) -> (StatusCode, String) {
     let mut request = Request::post("/statistics");
     if let Some(claims) = claims {
@@ -61,6 +90,31 @@ async fn a_request_returns_the_report_and_one_value_per_feature() {
 }
 
 #[tokio::test]
+async fn regressions_match_the_published_georgia_fits() {
+    let mut local = georgia_regression("gwr");
+    local["kernel"] = json!("bisquare");
+    local["bandwidth_kind"] = json!("adaptive");
+    local["bandwidth"] = json!({ "given": 90 });
+    for (request, aicc, residual_column) in [
+        (georgia_regression("ols"), 908.319245, "ols_residual"),
+        (local, 896.462831, "gwr_residual"),
+    ] {
+        let (status, body) = post(create_router(), request.to_string(), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let response: Value = serde_json::from_str(&body).unwrap();
+        let found = response["report"]["aicc"].as_f64().unwrap();
+        assert!((found - aicc).abs() < 1e-5, "{found} is not {aicc}");
+        let residuals = response["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|column| column["name"] == residual_column)
+            .unwrap();
+        assert_eq!(residuals["values"].as_array().unwrap().len(), 159);
+    }
+}
+
+#[tokio::test]
 async fn only_a_caller_that_can_run_pipelines_gets_a_result() {
     let gated = || create_router_with_auth(AuthConfig::new(Some(SECRET.into())));
     let body = two_pairs().to_string();
@@ -86,20 +140,33 @@ async fn a_request_that_cannot_be_computed_is_400_with_the_reason() {
     too_many["value"]["numbers"] = (0..50_001).map(|x| json!(x)).collect();
     let mut isolated = two_pairs();
     isolated["neighbours"] = json!({ "within": 0.5 });
-    let regression = json!({
-        "method": "ols",
-        "locations": two_pairs()["locations"],
+    let numbers: Vec<usize> = (0..20_001).collect();
+    let too_many_for_gwr = json!({
+        "method": "gwr",
+        "locations": {
+            "coordinates": numbers.iter().map(|x| [*x, 0]).collect::<Vec<_>>(),
+            "distance": "planar"
+        },
         "neighbours": { "nearest": 1 },
-        "dependent": two_pairs()["value"],
-        "explanatory": []
+        "dependent": { "name": "y", "numbers": numbers },
+        "explanatory": [{ "name": "x", "numbers": numbers }],
+        "kernel": "gaussian",
+        "bandwidth_kind": "adaptive",
+        "bandwidth": { "search": "aicc" }
     });
+    let mut unknown = two_pairs();
+    unknown["method"] = json!("kriging");
     for (request, reason) in [
         (
             too_many.to_string(),
             "50001 features have every value, and the limit is 50000",
         ),
         (isolated.to_string(), "4 features have no neighbour"),
-        (regression.to_string(), "method must be morans_i"),
+        (
+            too_many_for_gwr.to_string(),
+            "20001 features have every value, and the limit is 20000",
+        ),
+        (unknown.to_string(), "unknown variant `kriging`"),
         ("{".to_string(), "EOF"),
     ] {
         let (status, body) = post(create_router(), request, None).await;
@@ -109,10 +176,10 @@ async fn a_request_that_cannot_be_computed_is_400_with_the_reason() {
 }
 
 #[tokio::test]
-async fn a_body_may_be_5_mb_and_not_9_mb() {
+async fn a_body_may_be_15_mb_and_not_17_mb() {
     let padded = |megabytes: usize| two_pairs().to_string() + &" ".repeat(megabytes << 20);
-    let (status, _) = post(create_router(), padded(5), None).await;
+    let (status, _) = post(create_router(), padded(15), None).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _) = post(create_router(), padded(9), None).await;
+    let (status, _) = post(create_router(), padded(17), None).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }

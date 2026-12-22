@@ -2547,9 +2547,10 @@ dependencies = [
 [[package]]
 name = "nubis-statistics"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/nubis.git?branch=master#b23e30c3ca8aaf9da41dda357be082cf72122928"
+source = "git+https://github.com/GeoLang/nubis.git?branch=master#039d2dfc37816713fda6edd2bcf0bb038616b7f4"
 dependencies = [
  "nalgebra",
+ "rayon",
  "serde",
  "statrs",
  "thiserror 2.0.21",

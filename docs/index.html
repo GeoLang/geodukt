@@ -155,7 +155,7 @@ geodukt serve --bind 127.0.0.1:8080</code></pre>
 <tr><td>GET</td><td><code>/runs/{id}</code></td><td>One run, including the manifest it ran</td></tr>
 <tr><td>GET</td><td><code>/gp/catalog</code></td><td>The operations exposed as single tools: buffer, centroid, clip, dissolve, simplify</td></tr>
 <tr><td>POST</td><td><code>/gp/{tool}</code></td><td>Run one operation over GeoJSON in the request body</td></tr>
-<tr><td>POST</td><td><code>/statistics</code></td><td>Moran's I, local Moran's I or Getis-Ord Gi* of one column</td></tr>
+<tr><td>POST</td><td><code>/statistics</code></td><td>OLS or GWR regression, or Moran's I, local Moran's I or Getis-Ord Gi* of one column</td></tr>
 </table></div>
 <p>
 <code>/operations</code> and <code>/gp/catalog</code> are generated from the tables the

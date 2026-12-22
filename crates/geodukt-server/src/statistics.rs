@@ -11,7 +11,8 @@ use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 const FEATURE_LIMIT: usize = 50_000;
-const BODY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
+const GWR_FEATURE_LIMIT: usize = 20_000;
+const BODY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const QUEUE_LIMIT: Duration = Duration::from_secs(60);
 
 type Refusal = (StatusCode, String);
@@ -29,17 +30,13 @@ async fn run_statistics(
 ) -> Result<Json<StatisticsResponse>, Refusal> {
     let request: StatisticsRequest = serde_json::from_slice(&body)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
-    if !matches!(
-        request,
-        StatisticsRequest::MoransI(_)
-            | StatisticsRequest::LocalMoransI(_)
-            | StatisticsRequest::GetisOrdGiStar(_)
-    ) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "method must be morans_i, local_morans_i or getis_ord_gi_star".to_string(),
-        ));
-    }
+    let feature_limit = match request {
+        StatisticsRequest::Gwr(_) => GWR_FEATURE_LIMIT,
+        StatisticsRequest::Ols(_)
+        | StatisticsRequest::MoransI(_)
+        | StatisticsRequest::LocalMoransI(_)
+        | StatisticsRequest::GetisOrdGiStar(_) => FEATURE_LIMIT,
+    };
     let permit = timeout(QUEUE_LIMIT, running.acquire_owned())
         .await
         .map_err(|_| {
@@ -52,7 +49,7 @@ async fn run_statistics(
     tokio::task::spawn_blocking(move || {
         // spawn_blocking keeps running after a client disconnects, so the permit moves in with it
         let _permit = permit;
-        nubis_statistics::run(&request, FEATURE_LIMIT)
+        nubis_statistics::run(&request, feature_limit)
     })
     .await
     .expect("statistics run panicked")
