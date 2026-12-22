@@ -16,6 +16,7 @@ use geodukt_transforms::filter::FilterTransform;
 use geodukt_transforms::reproject::ReprojectTransform;
 use geoplumb::caps::{Caps, ResRange, VectorCaps};
 use geoplumb::elements::Reproject;
+use geoplumb::window::GridSpec;
 use geoplumb::{
     Bbox, Chunk, Crs, InputArea, Transform as Element, VectorChunk, VectorFeature, WindowReq,
 };
@@ -525,7 +526,17 @@ fn reprojected_by_geoplumb(from: &Crs, point: Coord) -> Coord {
     reproject
         .configure(
             &caps(from.clone()),
-            InputArea::default(),
+            InputArea {
+                grid: GridSpec {
+                    origin_x: 0.0,
+                    origin_y: 0.0,
+                    base_resolution: 1.0,
+                    chunk_px: 256,
+                    chunk_px_halving_levels: 0,
+                },
+                extent: None,
+                data_bounds: None,
+            },
             &caps(Crs::wgs84()),
         )
         .unwrap();
