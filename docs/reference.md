@@ -186,7 +186,7 @@ composes manifests and checks them before running.
 
 | variable | meaning |
 |----------|---------|
-| `PLATFORM_JWT_SECRET` | HS256 secret shared with the other GeoLang services. Unset or empty turns authentication off. |
+| `PLATFORM_JWT_SECRET` | HS256 secret shared with the other GeoLang services. Unset turns authentication off. The server refuses to start when it is blank or under 32 bytes. |
 | `GEODUKT_RUNS_DB` | sqlite file for the run history. Unset means an in-memory history that a restart empties. |
 
 ### GET /operations

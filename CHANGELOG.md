@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- 2026-12-22: the server refuses to start when `PLATFORM_JWT_SECRET` is set but
+  blank or under 32 bytes. An empty value turned authentication off, and a short
+  one was accepted. Unset still turns it off.
 - 2026-11-05: the shapefile reader refuses a `.shx` or `.dbf` that is a symlink,
   and the writer refuses a `.shx`, `.dbf` or `.prj` that is one, with or without
   `--caller-root`. `--caller-root` only checked the `.shp` path, so a symlinked

@@ -18,7 +18,9 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::{StatusCode, request::Parts};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use platform_auth::{TokenAuthority, VerifiedToken, bearer_token, verify_token};
+use platform_auth::{
+    TokenAuthority, VerifiedToken, bearer_token, check_signing_secret, verify_token,
+};
 
 /// Env var holding the shared HS256 secret. Unset means dev mode: no gate.
 pub const SECRET_ENV: &str = "PLATFORM_JWT_SECRET";
@@ -47,8 +49,7 @@ impl std::fmt::Debug for AuthConfig {
 }
 
 impl AuthConfig {
-    /// A missing or empty secret means auth off, matching the other services'
-    /// dev mode.
+    /// A missing secret means auth off. A blank or short one is an error.
     pub fn from_env() -> std::io::Result<Self> {
         let secret = std::env::var_os(SECRET_ENV)
             .map(|secret| {
@@ -60,13 +61,15 @@ impl AuthConfig {
                 })
             })
             .transpose()?;
+        if let Some(secret) = &secret {
+            check_signing_secret(SECRET_ENV, secret)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+        }
         Ok(Self::new(secret))
     }
 
     pub fn new(secret: Option<String>) -> Self {
-        Self {
-            secret: secret.filter(|s| !s.is_empty()),
-        }
+        Self { secret }
     }
 
     pub fn enabled(&self) -> bool {
@@ -256,9 +259,8 @@ mod tests {
     }
 
     #[test]
-    fn empty_secret_is_dev_mode() {
+    fn a_missing_secret_is_dev_mode() {
         assert!(!AuthConfig::new(None).enabled());
-        assert!(!AuthConfig::new(Some(String::new())).enabled());
         assert!(AuthConfig::new(Some("0123456789abcdef".into())).enabled());
     }
 
