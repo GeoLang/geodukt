@@ -21,7 +21,7 @@ Geodukt resolves the dependencies between sources, transforms and sinks, runs th
   - `incremental = true` hashes the manifest, the source files and the outputs into `.geodukt/incremental.json` and skips the run when none changed. The `.shx`, `.dbf`, `.prj` and `.cpg` beside a shapefile and the `-wal` beside a GeoPackage count as part of it.
   - `lineage = true` writes `.geodukt/lineage.json` after a successful run. Feature index mappings are recorded only for operations that keep feature order. Filter, clip and dissolve record node-level provenance.
   - `.geodukt/` is created in the working directory, not beside the manifest.
-- **REST API**: `/validate` checks a manifest without running it, `/operations` lists every operation and format a manifest may name, `/run` and `/runs` execute and record runs, and `/gp/*` runs single operations over GeoJSON.
+- **REST API**: `/validate` checks a manifest without running it, `/operations` lists every operation and format a manifest may name, `/run` and `/runs` execute and record runs, `/gp/*` runs single operations over GeoJSON, and `/statistics` tests a column for clusters.
 
 ## Quick Start
 
@@ -182,6 +182,7 @@ composes manifests and checks them before running.
 | GET | `/runs/{id}` | one run, including the manifest it ran |
 | GET | `/gp/catalog` | the operations exposed as single tools |
 | POST | `/gp/{tool}` | run one operation over GeoJSON in the request body |
+| POST | `/statistics` | Moran's I, local Moran's I or Getis-Ord Gi* of one column |
 
 | variable | meaning |
 |----------|---------|
@@ -329,8 +330,8 @@ carries its error, and steps the run never reached are `NotRun`.
 
 ### Authentication
 
-With `PLATFORM_JWT_SECRET` set, `/run` and every `/gp/*` route, `/gp/catalog`
-included, accept either a platform JWT with the `editor` or `admin` role, or a
+With `PLATFORM_JWT_SECRET` set, `/run`, `/statistics` and every `/gp/*` route,
+`/gp/catalog` included, accept either a platform JWT with the `editor` or `admin` role, or a
 role-free tool JWT with `token_use: "tool"` and `scope: ["geodukt:run"]`. A tool
 token never falls back to `role`. An empty or wrong scope array is 403. A tool
 token with a missing, non-array or non-string scope claim or with a role is 401,
@@ -402,6 +403,29 @@ or OS crash can be missing afterwards. A crash of the server itself loses none.
 Feature>, "params": {...}}` and returns `{"tool": ..., "feature_count": ..., "output":
 <GeoJSON FeatureCollection>}`. Nothing is recorded.
 
+### POST /statistics
+
+Tests whether a column has clusters, with
+[nubis](https://github.com/GeoLang/nubis). `method` is `morans_i`,
+`local_morans_i` or `getis_ord_gi_star`:
+
+```json
+{
+  "method": "getis_ord_gi_star",
+  "locations": { "coordinates": [[-82.29, 31.75], [-82.87, 31.29]], "distance": "great_circle" },
+  "neighbours": { "nearest": 8 },
+  "value": { "name": "PctBach", "numbers": [8.2, 6.4] }
+}
+```
+
+The body has one coordinate pair and one number per feature, null where one is
+missing. The nubis README describes the request and the response. The response
+has `columns`, each a name and one value per feature, and `report`.
+
+- Up to 50,000 features and an 8 MB body. Over 8 MB is 413.
+- A request that cannot be computed is 400 with the reason as text.
+- One run at a time. A request that waits 60 seconds for its turn is 503.
+
 ## Execution
 
 A run walks the DAG one wave at a time, a wave being the nodes whose inputs are
@@ -425,7 +449,7 @@ the boundary and drops points outside it on either path.
 geodukt-core        DAG, wave scheduler, routing onto geoplumb
 geodukt-transforms  spatial operations and the operation registry
 geodukt-io          GeoJSON, GeoPackage, Shapefile and CSV readers and writers, geoplumb's for shapefile and CSV reads and GeoPackage writes
-geodukt-server      REST API for validation, runs and /gp tools
+geodukt-server      REST API for validation, runs, /gp tools and statistics
 geodukt-cli         the geodukt binary
 ```
 

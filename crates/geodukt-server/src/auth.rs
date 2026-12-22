@@ -4,7 +4,7 @@
 //! secret, the same shape ptolemy and tiletopia validate, so one token works
 //! across services.
 //!
-//! `POST /run` and the `/gp` tools accept a normal user token with the editor
+//! `POST /run`, `POST /statistics` and the `/gp` tools accept a normal user token with the editor
 //! or admin role, or a role-free tool token carrying the exact `geodukt:run`
 //! scope.
 //! The run history, `GET /runs` and `GET /runs/{id}`, needs a valid token of any

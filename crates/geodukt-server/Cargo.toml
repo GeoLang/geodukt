@@ -13,6 +13,7 @@ tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.7", features = ["cors"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+nubis-statistics = { git = "https://github.com/GeoLang/nubis.git", branch = "master" }
 topoi-core = { git = "https://github.com/GeoLang/topoi.git", branch = "master" }
 toml = "1.1"
 platform-auth = { git = "https://github.com/GeoLang/platform-crates.git", branch = "master" }
@@ -22,4 +23,5 @@ jiff = "1.0.3"
 [dev-dependencies]
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }

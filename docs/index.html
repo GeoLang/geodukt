@@ -155,6 +155,7 @@ geodukt serve --bind 127.0.0.1:8080</code></pre>
 <tr><td>GET</td><td><code>/runs/{id}</code></td><td>One run, including the manifest it ran</td></tr>
 <tr><td>GET</td><td><code>/gp/catalog</code></td><td>The operations exposed as single tools: buffer, centroid, clip, dissolve, simplify</td></tr>
 <tr><td>POST</td><td><code>/gp/{tool}</code></td><td>Run one operation over GeoJSON in the request body</td></tr>
+<tr><td>POST</td><td><code>/statistics</code></td><td>Moran's I, local Moran's I or Getis-Ord Gi* of one column</td></tr>
 </table></div>
 <p>
 <code>/operations</code> and <code>/gp/catalog</code> are generated from the tables the
@@ -189,12 +190,12 @@ curl -X POST localhost:8080/validate \
 <h3>Access to runs</h3>
 <ul>
 <li>Set <code>PLATFORM_JWT_SECRET</code> to require tokens. The standalone single-user flow leaves it unset.</li>
-<li><code>/run</code> and <code>/gp/*</code> accept an editor or admin JWT, or a role-free JWT with <code>token_use: "tool"</code> and <code>scope: ["geodukt:run"]</code>. Each run records the caller's <code>sub</code>.</li>
+<li><code>/run</code>, <code>/statistics</code> and <code>/gp/*</code> accept an editor or admin JWT, or a role-free JWT with <code>token_use: "tool"</code> and <code>scope: ["geodukt:run"]</code>. Each run records the caller's <code>sub</code>.</li>
 <li>Tool tokens get 403 for an empty or wrong scope and 401 for a missing or malformed scope. A role cannot override the scope check.</li>
 <li>Admins can read all runs. Other platform roles can read their own and receive 404 for another caller's run. Scoped tool tokens get 403 from <code>/runs</code>.</li>
 </ul>
 <p>
-                The gate covers <code>/run</code>, <code>/runs</code>, <code>/runs/{id}</code> and every
+                The gate covers <code>/run</code>, <code>/statistics</code>, <code>/runs</code>, <code>/runs/{id}</code> and every
                 <code>/gp/*</code> route, <code>/gp/catalog</code> included. <code>/health</code>,
                 <code>/operations</code> and <code>/validate</code> are open by design, so a planner or an
                 eval harness can check a manifest without a token.

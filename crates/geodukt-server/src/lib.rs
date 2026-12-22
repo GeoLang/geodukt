@@ -6,7 +6,10 @@ pub mod auth;
 pub mod caller_roots;
 pub mod gp_tools;
 pub mod runs;
+mod statistics;
 pub mod validate;
+
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -15,6 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
 
 use auth::{AuthConfig, Caller};
@@ -90,6 +94,12 @@ pub fn create_router_with_store(
         .nest(
             "/gp",
             gp_tools::gp_routes()
+                .layer(from_fn_with_state(auth.clone(), auth::require_run_access))
+                .with_state(()),
+        )
+        .nest(
+            "/statistics",
+            statistics::statistics_routes(Arc::new(Semaphore::new(1)))
                 .layer(from_fn_with_state(auth, auth::require_run_access))
                 .with_state(()),
         )

@@ -159,6 +159,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest, which the taglines now say instead.
 
 ### Added
+- 2026-12-22: `POST /statistics` computes Moran's I, local Moran's I and Getis-Ord
+  Gi* of one column with nubis, for up to 50,000 features.
 - `spatial_join` runs from a manifest. `join` names the earlier step to join
   against, the DAG treats it as a second parent, and `/validate` rejects a
   join that leaves it out. `join_type` is still optional (`intersects` by
