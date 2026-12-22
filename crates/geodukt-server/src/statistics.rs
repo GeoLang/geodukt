@@ -29,7 +29,12 @@ async fn run_statistics(
 ) -> Result<Json<StatisticsResponse>, Refusal> {
     let request: StatisticsRequest = serde_json::from_slice(&body)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
-    if matches!(request, StatisticsRequest::Ols(_)) {
+    if !matches!(
+        request,
+        StatisticsRequest::MoransI(_)
+            | StatisticsRequest::LocalMoransI(_)
+            | StatisticsRequest::GetisOrdGiStar(_)
+    ) {
         return Err((
             StatusCode::BAD_REQUEST,
             "method must be morans_i, local_morans_i or getis_ord_gi_star".to_string(),
