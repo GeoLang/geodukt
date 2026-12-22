@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Security
 - 2026-12-22: the server refuses to start when `PLATFORM_JWT_SECRET` is set but
   blank or under 32 bytes. An empty value turned authentication off, and a short
