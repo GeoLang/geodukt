@@ -3,19 +3,28 @@
 //! A source whose data the engine can hold, and whose children start with an
 //! operation the engine can run, becomes a `VecSrc`. The run of mappable
 //! transforms under it becomes elements. Everything else stays on the
-//! [`crate::pipeline::TransformOp`] path, reached through a full-extent pull
-//! whose fragments are dissolved back into whole features.
+//! [`crate::pipeline::TransformOp`] path, reached through a full-extent pull.
+//! Under a clip the pulled fragments are dissolved back into whole features,
+//! everywhere else a feature gets its source geometry back.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
+use geoplumb::caps::{CapsPattern, VectorPattern};
 use geoplumb::elements::{
-    ArithmeticOperator, Expression, VecClip, VecExpression, VecFilter, VecSchema, VecSrc,
+    ArithmeticOperator, Expression, VecClip, VecExpression, VecSchema, VecSrc,
 };
-use geoplumb::{Bbox, Crs, Engine, Graph, NodeId, Transform as Element, VectorChunk, WindowReq};
+use geoplumb::{
+    Bbox, CapsSet, Chunk, Constraint, Engine, Graph, NodeId, Transform as Element, VectorChunk,
+    WindowReq,
+};
 
 use crate::dag::Node;
-use crate::feature::{Feature, FeatureCollection, FeatureId, Properties, Value};
-use crate::geometry::{self, Coord, MultiPolygon, Polygon, Ring};
+use crate::feature::{Feature, FeatureCollection, Properties, Value};
+use crate::geometry::{
+    self, Coord, FeatureGeometry, GeometryParts, LineString, MultiPolygon, Polygon, Ring,
+};
 use crate::manifest::{Source, Transform};
 use crate::pipeline::{PipelineError, TransformOp};
 
@@ -28,11 +37,16 @@ const CACHE_BUDGET: usize = 256 << 20;
 /// place in the execution order.
 struct EngineRun {
     engine: Engine,
-    nodes: HashMap<String, NodeId>,
+    nodes: HashMap<String, EngineNode>,
     /// the source extent, which none of the mappable operations grows
     extent: Bbox,
-    crs: Option<Crs>,
-    source_feature_ids: Vec<Option<FeatureId>>,
+    source: Arc<FeatureCollection>,
+}
+
+#[derive(Clone, Copy)]
+struct EngineNode {
+    id: NodeId,
+    is_clipped: bool,
 }
 
 /// Which nodes of a run go on the engine, and the engines holding them.
@@ -87,7 +101,7 @@ impl EngineRouter {
         &mut self,
         order: &[&Node],
         source: &Source,
-        fc: &FeatureCollection,
+        fc: &Arc<FeatureCollection>,
     ) -> Result<bool, PipelineError> {
         let mappable_child = self
             .transforms
@@ -107,7 +121,11 @@ impl EngineRouter {
                 message: format!("engine source: {e}"),
             })?;
         let root = graph.add_source(Box::new(src));
-        let mut nodes = HashMap::from([(source.name.clone(), root)]);
+        let source_node = EngineNode {
+            id: root,
+            is_clipped: false,
+        };
+        let mut nodes = HashMap::from([(source.name.clone(), source_node)]);
         for node in order {
             let Node::Transform(t) = node else { continue };
             if !self.is_mappable(&t.name) {
@@ -116,7 +134,11 @@ impl EngineRouter {
             let (Some(&parent), Some(el)) = (nodes.get(&t.input), element(t)) else {
                 continue;
             };
-            nodes.insert(t.name.clone(), graph.add_transform(parent, el));
+            let node = EngineNode {
+                id: graph.add_transform(parent.id, el),
+                is_clipped: parent.is_clipped || t.operation == "clip",
+            };
+            nodes.insert(t.name.clone(), node);
         }
         let engine = Engine::new(graph, CACHE_BUDGET).map_err(|e| PipelineError::Source {
             name: source.name.clone(),
@@ -138,8 +160,7 @@ impl EngineRouter {
             engine,
             nodes,
             extent,
-            crs: fc.crs.clone(),
-            source_feature_ids: fc.features.iter().map(|f| f.id.clone()).collect(),
+            source: Arc::clone(fc),
         });
         Ok(true)
     }
@@ -167,10 +188,10 @@ impl EngineRouter {
         let node = run.nodes[name];
         let req = WindowReq {
             bbox: run.extent,
-            resolution: run.engine.grid(node).base_resolution,
+            resolution: run.engine.grid(node.id).base_resolution,
             time: None,
         };
-        let chunk = futures::executor::block_on(run.engine.pull(node, req))
+        let chunk = futures::executor::block_on(run.engine.pull(node.id, req))
             .and_then(|chunk| chunk.into_vector())
             .map_err(|e| PipelineError::Transform {
                 name: name.to_string(),
@@ -185,29 +206,84 @@ impl EngineRouter {
             .collect::<HashSet<u64>>()
             .len();
         let collection = materialize
-            .then(|| collection_from(&chunk.dissolve(), name, run))
+            .then(|| {
+                if node.is_clipped {
+                    clipped_collection(chunk.dissolve(), name, &run.source)
+                } else {
+                    unclipped_collection(chunk, name, &run.source)
+                }
+            })
             .transpose()?;
         Ok((count, collection))
     }
 }
 
-fn equality_clause(field: &str, equals: &toml::Value) -> Option<String> {
-    let field = format!("\"{}\"", field.replace('"', "\"\""));
-    Some(match equals {
-        // ogr sql's LIKE matches case, and its = ignores case
-        toml::Value::String(text) => {
-            let pattern = text
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-                .replace('\'', "''");
-            format!("{field} LIKE '{pattern}' ESCAPE '\\'")
-        }
-        toml::Value::Integer(number) => format!("{field} = {number}"),
-        toml::Value::Float(number) if number.is_finite() => format!("{field} = {number:?}"),
-        toml::Value::Boolean(flag) => format!("{field} = {}", u8::from(*flag)),
-        _ => return None,
-    })
+fn property_number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Integer(number) => Some(*number as f64),
+        Value::Float(number) => Some(*number),
+        // sqlite stores the booleans of a geopackage as 0 and 1
+        Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
+        Value::String(_) | Value::Null => None,
+    }
+}
+
+fn parameter_number(value: &toml::Value) -> Option<f64> {
+    match value {
+        toml::Value::Integer(number) => Some(*number as f64),
+        toml::Value::Float(number) => Some(*number),
+        toml::Value::Boolean(flag) => Some(f64::from(u8::from(*flag))),
+        _ => None,
+    }
+}
+
+pub fn equals_parameter(value: &Value, equals: &toml::Value) -> bool {
+    match (value, equals) {
+        (Value::String(text), toml::Value::String(expected)) => text == expected,
+        _ => property_number(value)
+            .zip(parameter_number(equals))
+            .is_some_and(|(number, expected)| number == expected),
+    }
+}
+
+struct EqualityFilter {
+    field: String,
+    equals: toml::Value,
+}
+
+impl Element for EqualityFilter {
+    fn identity(&self) -> String {
+        format!("EqualityFilter {:?} = {:?}", self.field, self.equals)
+    }
+
+    fn constraint(&self) -> Constraint {
+        Constraint::Identity(CapsSet::one(CapsPattern::Vector(VectorPattern::default())))
+    }
+
+    fn plan(&self, out: &WindowReq) -> geoplumb::Result<WindowReq> {
+        Ok(*out)
+    }
+
+    fn compute(&self, out: &WindowReq, input: &Chunk) -> geoplumb::Result<Chunk> {
+        let input = input.vector()?;
+        let features = input
+            .features
+            .iter()
+            .filter(|f| {
+                f.properties
+                    .get(&self.field)
+                    .and_then(from_json)
+                    .is_some_and(|value| equals_parameter(&value, &self.equals))
+            })
+            .cloned()
+            .collect();
+        Ok(Chunk::Vector(VectorChunk::new(
+            features,
+            out.bbox,
+            out.resolution,
+            input.crs.clone(),
+        )))
+    }
 }
 
 /// The element an operation maps to, when the engine can run it with these
@@ -216,11 +292,12 @@ fn equality_clause(field: &str, equals: &toml::Value) -> Option<String> {
 fn element(t: &Transform) -> Option<Box<dyn Element>> {
     match t.operation.as_str() {
         "filter" => {
-            let clause =
-                equality_clause(t.params.get("field")?.as_str()?, t.params.get("equals")?)?;
-            let filter = VecFilter::new(&clause)
-                .expect("a quoted field compared with a literal parses as a where clause");
-            Some(Box::new(filter))
+            let equals = t.params.get("equals")?;
+            scalar(equals)?;
+            Some(Box::new(EqualityFilter {
+                field: t.params.get("field")?.as_str()?.to_string(),
+                equals: equals.clone(),
+            }))
         }
         "schema_map" => Some(Box::new(schema(t)?)),
         "clip" => Some(Box::new(clip(t)?)),
@@ -393,14 +470,20 @@ pub fn from_json(value: &serde_json::Value) -> Option<Value> {
     })
 }
 
+fn has_only_lines_without_length(geometry: &FeatureGeometry) -> bool {
+    let parts = GeometryParts::of(geometry);
+    let has_length = |line: &&LineString| line.coords().windows(2).any(|pair| pair[0] != pair[1]);
+    parts.points.is_empty() && parts.polygons.is_empty() && !parts.lines.iter().any(has_length)
+}
+
 /// Bounds of the whole collection. None when it is empty, when a feature
-/// carries no coordinates, or when a coordinate is not finite: a pull would
-/// lose the feature or land it nowhere.
+/// has no coordinates or only lines of no length, or when a coordinate is not
+/// finite: a pull would lose the feature or land it nowhere.
 fn extent(fc: &FeatureCollection) -> Option<(f64, f64, f64, f64)> {
     let mut bounds: Option<(f64, f64, f64, f64)> = None;
     for f in &fc.features {
         let coords = geometry::coords(&f.geometry);
-        if coords.is_empty() {
+        if coords.is_empty() || has_only_lines_without_length(&f.geometry) {
             return None;
         }
         for c in coords {
@@ -439,37 +522,68 @@ fn engine_collection(fc: &FeatureCollection) -> Option<topoi_core::geojson::Feat
     Some(topoi_core::geojson::FeatureCollection { features })
 }
 
-/// Dissolved fragments as a geodukt collection. `dissolve` orders by feature
-/// id and `VecSrc` numbers in collection order, so this is the source order.
-fn collection_from(
-    chunk: &VectorChunk,
+fn properties_from(
+    properties: HashMap<String, serde_json::Value>,
     name: &str,
-    run: &EngineRun,
-) -> Result<FeatureCollection, PipelineError> {
-    let mut features = Vec::with_capacity(chunk.features.len());
-    for f in &chunk.features {
-        let mut properties = Properties::with_capacity(f.properties.len());
-        for (k, v) in &f.properties {
-            let value = from_json(v).ok_or_else(|| PipelineError::Transform {
+) -> Result<Properties, PipelineError> {
+    properties
+        .into_iter()
+        .map(|(key, json)| match from_json(&json) {
+            Some(value) => Ok((key, value)),
+            None => Err(PipelineError::Transform {
                 name: name.to_string(),
-                message: format!("property '{k}' came back from the engine as {v}"),
-            })?;
-            properties.insert(k.clone(), value);
+                message: format!("property '{key}' came back from the engine as {json}"),
+            }),
+        })
+        .collect()
+}
+
+fn clipped_collection(
+    dissolved: VectorChunk,
+    name: &str,
+    source: &FeatureCollection,
+) -> Result<FeatureCollection, PipelineError> {
+    // dissolve sorts by feature id, and VecSrc numbers the features in collection order
+    let features = dissolved
+        .features
+        .into_iter()
+        .map(|f| {
+            Ok(Feature {
+                id: source.features[f.id as usize].id.clone(),
+                geometry: f.geometry,
+                properties: properties_from(f.properties, name)?,
+            })
+        })
+        .collect::<Result<_, PipelineError>>()?;
+    Ok(FeatureCollection::new(features, source.crs.clone()))
+}
+
+fn unclipped_collection(
+    fragments: VectorChunk,
+    name: &str,
+    source: &FeatureCollection,
+) -> Result<FeatureCollection, PipelineError> {
+    let mut features_by_position = BTreeMap::new();
+    for fragment in fragments.features {
+        if let Entry::Vacant(entry) = features_by_position.entry(fragment.id) {
+            let source_feature = &source.features[fragment.id as usize];
+            entry.insert(Feature {
+                id: source_feature.id.clone(),
+                geometry: source_feature.geometry.clone(),
+                properties: properties_from(fragment.properties, name)?,
+            });
         }
-        features.push(Feature {
-            id: run.source_feature_ids[f.id as usize].clone(),
-            geometry: f.geometry.clone(),
-            properties,
-        });
     }
-    Ok(FeatureCollection::new(features, run.crs.clone()))
+    let features = features_by_position.into_values().collect();
+    Ok(FeatureCollection::new(features, source.crs.clone()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::dag::Dag;
-    use crate::geometry::{FeatureGeometry, LineString, Point};
+    use crate::feature::Crs;
+    use crate::geometry::{MultiLineString, Point};
     use crate::manifest::Manifest;
 
     fn point(x: f64, y: f64, kind: &str) -> Feature {
@@ -567,7 +681,9 @@ path = "out.geojson"
         let mut router = EngineRouter::new(&order, transforms);
         for node in &order {
             if let Node::Source(s) = node {
-                router.admit_source(&order, s, fc).unwrap();
+                router
+                    .admit_source(&order, s, &Arc::new(fc.clone()))
+                    .unwrap();
             }
         }
         let mut names: Vec<String> = order
@@ -676,7 +792,11 @@ equals = 1979-05-27T07:32:00Z
         let Node::Source(source) = order[0] else {
             panic!("the source comes first");
         };
-        assert!(router.admit_source(&order, source, &fc).unwrap());
+        assert!(
+            router
+                .admit_source(&order, source, &Arc::new(fc.clone()))
+                .unwrap()
+        );
 
         let (count, materialized) = router.pull("roads", true).unwrap();
         assert_eq!(count, 2);
@@ -817,7 +937,11 @@ expressions = {expressions}
             panic!("the source comes first");
         };
         let fc = collection();
-        assert!(router.admit_source(&order, source, &fc).unwrap());
+        assert!(
+            router
+                .admit_source(&order, source, &Arc::new(fc.clone()))
+                .unwrap()
+        );
 
         let (count, materialized) = router.pull("input", true).unwrap();
         assert_eq!(count, 3);
@@ -854,7 +978,9 @@ expressions = {expressions}
         let Node::Source(source) = order[0] else {
             panic!("the source comes first");
         };
-        router.admit_source(&order, source, fc).unwrap();
+        router
+            .admit_source(&order, source, &Arc::new(fc.clone()))
+            .unwrap();
 
         assert!(router.feeds_off_engine(&order, "roads"), "a sink reads it");
         let (count, materialized) = router.pull("roads", true).unwrap();
@@ -898,6 +1024,83 @@ expressions = {expressions}
         }
     }
 
+    #[test]
+    fn test_only_the_steps_under_a_clip_change_a_seam_crossing_geometry() {
+        let body = r#"
+[[transform]]
+name = "roads"
+input = "input"
+operation = "filter"
+field = "kind"
+equals = "road"
+
+[[transform]]
+name = "cut"
+input = "roads"
+operation = "clip"
+min_x = 100
+min_y = -10
+max_x = 350
+max_y = 10
+
+[[transform]]
+name = "tagged"
+input = "cut"
+operation = "schema_map"
+add = { source = "survey" }
+
+[[sink]]
+name = "out"
+input = "tagged"
+format = "geojson"
+path = "out.geojson"
+"#;
+        let line = |xs: &[f64]| LineString::new(xs.iter().map(|x| Coord::new(*x, 0.0)).collect());
+        let road = |geometry| Feature {
+            id: None,
+            geometry,
+            properties: Properties::from([("kind".into(), Value::String("road".into()))]),
+        };
+        let unit_steps: Vec<f64> = (0..=512).map(f64::from).collect();
+        // tiles are 256 of the unit steps wide, so x = 256 is a seam
+        let touching_parts = FeatureGeometry::MultiLineString(MultiLineString::new(vec![
+            line(&[0.0, 300.0]),
+            line(&[400.0, 300.0]),
+        ]));
+        let fc = Arc::new(FeatureCollection::new(
+            vec![
+                road(FeatureGeometry::LineString(line(&unit_steps))),
+                road(touching_parts.clone()),
+            ],
+            Some(Crs::wgs84()),
+        ));
+        let manifest = manifest(body);
+        let dag = Dag::from_manifest(&manifest).unwrap();
+        let order = dag.topological_order().unwrap();
+        let mut router = EngineRouter::new(&order, &registry(&["filter", "clip", "schema_map"]));
+        let Node::Source(source) = order[0] else {
+            panic!("the source comes first");
+        };
+        assert!(router.admit_source(&order, source, &fc).unwrap());
+
+        let touching_parts_after = |name: &str| {
+            let (_, collection) = router.pull(name, true).unwrap();
+            collection.unwrap().features[1].geometry.clone()
+        };
+        assert!(geometry::equals(
+            &touching_parts_after("roads"),
+            &touching_parts
+        ));
+        // a clip cuts the parts at its box and joins the ones that touch
+        for name in ["cut", "tagged"] {
+            let FeatureGeometry::LineString(joined) = touching_parts_after(name) else {
+                panic!("the parts come back from {name} as one line");
+            };
+            assert_eq!(joined.coords().first(), Some(&Coord::new(100.0, 0.0)));
+            assert_eq!(joined.coords().last(), Some(&Coord::new(350.0, 0.0)));
+        }
+    }
+
     /// a line long enough to cross tile seams comes back whole
     #[test]
     fn test_a_seam_split_line_dissolves_back_to_one_feature() {
@@ -917,7 +1120,9 @@ expressions = {expressions}
         let Node::Source(source) = order[0] else {
             panic!("the source comes first");
         };
-        router.admit_source(&order, source, &fc).unwrap();
+        router
+            .admit_source(&order, source, &Arc::new(fc.clone()))
+            .unwrap();
 
         let (count, materialized) = router.pull("roads", true).unwrap();
         assert_eq!(count, 1);

@@ -213,6 +213,7 @@ async fn trigger_run(
                 status: RunStatus::Completed,
                 steps: report.steps.iter().map(completed_step).collect(),
                 skipped: report.skipped,
+                state_errors: report.state_errors,
             };
             let record = state
                 .runs
@@ -239,6 +240,7 @@ async fn trigger_run(
                 status: RunStatus::Failed(format!("Execution error: {}", failure.error())),
                 steps,
                 skipped: false,
+                state_errors: Vec::new(),
             };
             let record = state
                 .runs

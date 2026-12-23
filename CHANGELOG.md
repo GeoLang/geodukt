@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- 2026-12-23: a run that cannot write `incremental.json` or `lineage.json` completes with a CLI
+  warning and `state_errors` in the run record. The errors were discarded.
 - 2026-12-23: the server keeps `incremental.json` and `lineage.json` per caller, in
   `.geodukt/<caller directory>/`. Every caller shared one pair of files.
 - 2026-12-23: GeoPackage sources are read by geoplumb. Blob columns are left out, where they
@@ -19,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as EPSG:4326.
 
 ### Fixed
+- 2026-12-23: `filter`, `schema_map` and `expression` keep the source geometry of features that
+  cross a tile seam. They merged touching parts and dropped collinear vertices.
+- 2026-12-23: a line with no length is no longer dropped by a step on geoplumb.
+- 2026-12-23: an `equals` filter drops a row whose value has another type, where the run failed.
+  The column name must match case on both paths.
+- 2026-12-23: a line that crosses longitude 0 is no longer split by a clip, and a `nearest` count
+  that gives over 20 million pairs is refused before the search.
 - 2026-12-23: a GeoJSON source is read in the CRS its `crs` member names, where it was read
   as EPSG:4326. A member that names no known CRS fails the read.
 

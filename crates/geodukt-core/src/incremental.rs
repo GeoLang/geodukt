@@ -33,16 +33,6 @@ impl IncrementalState {
             .unwrap_or_default()
     }
 
-    /// Save state to a JSON file.
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let json =
-            serde_json::to_string_pretty(self).map_err(|e| std::io::Error::other(e.to_string()))?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(path, json)
-    }
-
     pub fn is_unchanged(&self, manifest: &Manifest, sources: &str) -> bool {
         self.runs_by_manifest
             .get(&manifest_digest(manifest))

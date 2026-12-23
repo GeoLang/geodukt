@@ -149,6 +149,9 @@ fn cmd_run(path: &PathBuf) {
     for step in &report.steps {
         println!("  {} — {} features", step.name, step.feature_count);
     }
+    for error in &report.state_errors {
+        eprintln!("Warning: {error}");
+    }
 }
 
 fn cmd_validate(path: &PathBuf) {

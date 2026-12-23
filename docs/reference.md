@@ -20,7 +20,7 @@ Geodukt resolves the dependencies between sources, transforms and sinks, runs th
   - `quality = true` fails a transform whose output holds an invalid geometry, including `filter`, `schema_map`, `clip` and `expression` when they run on geoplumb.
   - `incremental = true` hashes the manifest, the source files and the outputs into `incremental.json` and skips the run when none changed. The `.shx`, `.dbf`, `.prj` and `.cpg` beside a shapefile and the `-wal` beside a GeoPackage count as part of it.
   - `lineage = true` writes `lineage.json` after a successful run. Feature index mappings are recorded only for operations that keep feature order. Filter, clip and dissolve record node-level provenance.
-  - Both files are in `.geodukt/` in the working directory, not beside the manifest. The server keeps each caller's in `.geodukt/<caller directory>/`, named as in [Caller directories](#caller-directories), and those of a run without a verified caller in `.geodukt/`.
+  - Both files are in `.geodukt/` in the working directory, not beside the manifest. The server keeps each caller's in `.geodukt/<caller directory>/`, named as in [Caller directories](#caller-directories), and those of a run without a verified caller in `.geodukt/`. A run whose outputs were written but whose state files could not be still completes: the CLI prints a warning to stderr and exits 0, and the server lists the errors in the run record's `state_errors`.
 - **REST API**: `/validate` checks a manifest without running it, `/operations` lists every operation and format a manifest may name, `/run` and `/runs` execute and record runs, `/gp/*` runs single operations over GeoJSON, and `/statistics` tests a column for clusters or fits a regression.
 
 ## Quick Start
@@ -240,7 +240,8 @@ collections hold lines. Both collections have to be in the same CRS, so put a
 `reproject` before the join when they are not.
 
 `filter` compares numbers by value, so `equals = 5` matches 5 and 5.0, and
-`equals = true` matches true and 1.
+`equals = true` matches true and 1. A number never equals a text, so `equals = 5`
+drops a feature with "5" or "n/a".
 
 An `expression` column is `$area`, `$length`, `$num_vertices`, `$geom_type`,
 `$prop.<column>`, or one of the measures or a `<column>` with a single `*`, `/`,
@@ -307,6 +308,9 @@ Both outcomes return a run record, and `status` tells them apart:
 
 A run that `incremental` skipped is `"Completed"` with no steps and carries
 `"skipped": true`. The field is absent otherwise.
+
+A `"Completed"` record has `state_errors`, a list of texts, when `incremental.json`
+or `lineage.json` could not be written. The field is absent otherwise.
 
 `started_at` is read before the pipeline starts and `finished_at` when the record
 is stored, both RFC 3339 in UTC. A record made with authentication on also
@@ -448,14 +452,17 @@ all ready. The head of a pipeline that
 graph instead of the in-memory transforms: a source whose next operation is
 `filter`, `schema_map`, `clip` or `expression` becomes a geoplumb source, those
 operations become geoplumb elements, and the features come back at the first
-node geoplumb cannot run, pulled over the whole extent and merged back into whole
-features. An `expression` using `$area`, `$length`, `$num_vertices` or
+node geoplumb cannot run, pulled over the whole extent. Features that went
+through no `clip` get their source geometry back unchanged, so a run keeps the
+source collection in memory until it ends. An `expression` using `$area`, `$length`, `$num_vertices` or
 `$geom_type` stays off geoplumb, because geoplumb splits features at tile seams.
 Feature counts per step are the same either way. A source with no such operation
 under it does not use geoplumb.
 
 Both paths run the same geometry code. `clip` intersects polygons, cuts lines at
-the boundary and drops points outside it on either path.
+the boundary and drops points outside it on either path. On geoplumb a `clip` also
+merges the pieces of a feature that crosses a tile seam, so touching lines or
+polygons of one multi-part feature can come back as one part.
 
 ## Crates
 

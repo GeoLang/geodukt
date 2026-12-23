@@ -29,6 +29,8 @@ pub struct RunRecord {
     pub steps: Vec<StepRecord>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_errors: Vec<String>,
     /// RFC 3339 UTC, read before the pipeline started.
     pub started_at: String,
     /// RFC 3339 UTC, read when the run ended and the record was stored.
@@ -70,6 +72,7 @@ pub struct RunOutcome {
     pub status: RunStatus,
     pub steps: Vec<StepRecord>,
     pub skipped: bool,
+    pub state_errors: Vec<String>,
 }
 
 /// The run history. Cloning it shares the one connection.
@@ -143,6 +146,7 @@ impl RunStore {
             manifest,
             steps: outcome.steps,
             skipped: outcome.skipped,
+            state_errors: outcome.state_errors,
             started_at,
             finished_at: rfc3339_millis(jiff::Timestamp::now()),
             sub,
@@ -212,6 +216,7 @@ mod tests {
                         status: StepStatus::Completed,
                     }],
                     skipped: false,
+                    state_errors: Vec::new(),
                 },
                 name.to_string(),
                 format!("[project]\nname = \"{name}\"\n"),

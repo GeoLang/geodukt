@@ -2,6 +2,7 @@
 
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::dag::{Dag, Node};
 use crate::feature::FeatureCollection;
@@ -58,7 +59,7 @@ struct Run<'a> {
     transforms: &'a HashMap<String, Box<dyn TransformOp>>,
     writer: &'a dyn SinkWriter,
     check_quality: bool,
-    data: HashMap<String, FeatureCollection>,
+    data: HashMap<String, Arc<FeatureCollection>>,
     report: ExecutionReport,
     router: EngineRouter,
     lineage: LineageTracker,
@@ -104,6 +105,7 @@ impl Run<'_> {
         }
         source_ok.sort_by(|a, b| a.0.cmp(&b.0));
         for (name, fc) in source_ok {
+            let fc = Arc::new(fc);
             let source = sources
                 .iter()
                 .find(|s| s.name == name)
@@ -169,7 +171,7 @@ impl Run<'_> {
                 record_lineage(&mut self.lineage, &result.name, result.feature_count, hint);
             }
             if let Some(fc) = result.data {
-                self.data.insert(result.name, fc);
+                self.data.insert(result.name, Arc::new(fc));
             }
         }
 
@@ -211,7 +213,7 @@ impl Run<'_> {
             },
         );
         if needed && let Some(fc) = materialized {
-            self.data.insert(transform.name.clone(), fc);
+            self.data.insert(transform.name.clone(), Arc::new(fc));
         }
         Ok(())
     }
@@ -238,7 +240,7 @@ struct LineageHint {
 
 fn run_local(
     work: &LocalWork<'_>,
-    data: &HashMap<String, FeatureCollection>,
+    data: &HashMap<String, Arc<FeatureCollection>>,
     transforms: &HashMap<String, Box<dyn TransformOp>>,
     writer: &dyn SinkWriter,
     check_quality: bool,
@@ -253,7 +255,7 @@ fn run_local(
 
 fn apply_transform(
     transform: &Transform,
-    data: &HashMap<String, FeatureCollection>,
+    data: &HashMap<String, Arc<FeatureCollection>>,
     transforms: &HashMap<String, Box<dyn TransformOp>>,
     check_quality: bool,
 ) -> LocalOutcome {
@@ -289,7 +291,7 @@ fn apply_transform(
     };
     let join_data = match transform.join_input() {
         Some(name) => match data.get(name) {
-            Some(collection) => Some(collection),
+            Some(collection) => Some(collection.as_ref()),
             None => {
                 return LocalOutcome {
                     name: transform.name.clone(),
@@ -343,7 +345,7 @@ fn apply_transform(
 
 fn write_sink(
     sink: &Sink,
-    data: &HashMap<String, FeatureCollection>,
+    data: &HashMap<String, Arc<FeatureCollection>>,
     writer: &dyn SinkWriter,
 ) -> LocalOutcome {
     let input_data = match data.get(&sink.input) {
@@ -387,7 +389,7 @@ fn invalid_geometry_message(fc: &FeatureCollection) -> Option<String> {
 }
 
 fn input_feature_count(
-    data: &HashMap<String, FeatureCollection>,
+    data: &HashMap<String, Arc<FeatureCollection>>,
     report: &ExecutionReport,
     input: &str,
 ) -> usize {

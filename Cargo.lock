@@ -16,6 +16,7 @@ checksum = "54dae3d1d7b8956f3506c4e999a74e77f932a59153ccf38ab8cf96db74bb9dc0"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.2",
  "once_cell",
  "serde",
@@ -2550,7 +2551,7 @@ dependencies = [
 [[package]]
 name = "nubis-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/nubis.git?branch=master#85afd98ffc515c1c13df16272340e028c17be914"
+source = "git+https://github.com/GeoLang/nubis.git?branch=master#f023781a13871005bad041be7d7386e3dfd8b64b"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -2558,7 +2559,7 @@ dependencies = [
 [[package]]
 name = "nubis-statistics"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/nubis.git?branch=master#039d2dfc37816713fda6edd2bcf0bb038616b7f4"
+source = "git+https://github.com/GeoLang/nubis.git?branch=master#f023781a13871005bad041be7d7386e3dfd8b64b"
 dependencies = [
  "nalgebra",
  "rayon",
@@ -4119,7 +4120,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.2",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",
@@ -4372,7 +4373,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 [[package]]
 name = "topoi-core"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/topoi.git?branch=master#ef57d75beeb7d34e17348becff87311804234a20"
+source = "git+https://github.com/GeoLang/topoi.git?branch=master#0b8cbcfdbba4dda4821fe444bd49414b0e43819d"
 dependencies = [
  "i_overlay",
  "serde",

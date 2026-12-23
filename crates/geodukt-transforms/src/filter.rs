@@ -2,39 +2,12 @@
 
 use std::collections::HashMap;
 
-use geodukt_core::feature::{Feature, FeatureCollection, Value};
+use geodukt_core::feature::{Feature, FeatureCollection};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
+use geodukt_core::routing::equals_parameter;
 
 /// Filter operation: keeps only features matching a property condition.
 pub struct FilterTransform;
-
-fn property_number(value: &Value) -> Option<f64> {
-    match value {
-        Value::Integer(number) => Some(*number as f64),
-        Value::Float(number) => Some(*number),
-        // sqlite stores the booleans of a geopackage as 0 and 1
-        Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
-        Value::String(_) | Value::Null => None,
-    }
-}
-
-fn parameter_number(value: &toml::Value) -> Option<f64> {
-    match value {
-        toml::Value::Integer(number) => Some(*number as f64),
-        toml::Value::Float(number) => Some(*number),
-        toml::Value::Boolean(flag) => Some(f64::from(u8::from(*flag))),
-        _ => None,
-    }
-}
-
-fn equals_parameter(value: &Value, equals: &toml::Value) -> bool {
-    match (value, equals) {
-        (Value::String(text), toml::Value::String(expected)) => text == expected,
-        _ => property_number(value)
-            .zip(parameter_number(equals))
-            .is_some_and(|(number, expected)| number == expected),
-    }
-}
 
 impl TransformOp for FilterTransform {
     fn apply(
@@ -63,6 +36,7 @@ impl TransformOp for FilterTransform {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geodukt_core::feature::Value;
     use geodukt_core::geometry::{FeatureGeometry, Point};
 
     #[test]

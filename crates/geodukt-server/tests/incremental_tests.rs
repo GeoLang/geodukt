@@ -80,4 +80,15 @@ async fn an_incremental_run_is_skipped_only_while_nothing_changed() {
     let after_a_delete = run(500.0).await;
     assert!(after_a_delete.get("skipped").is_none(), "{after_a_delete}");
     assert!(std::fs::exists("out.geojson").unwrap());
+    assert!(after_a_delete.get("state_errors").is_none());
+
+    std::fs::remove_dir_all(".geodukt").unwrap();
+    // create_dir_all fails for every user when the path is a file
+    std::fs::write(".geodukt", "").unwrap();
+    std::fs::remove_file("out.geojson").unwrap();
+    let without_state = run(500.0).await;
+    assert_eq!(without_state["status"], "Completed", "{without_state}");
+    assert!(std::fs::exists("out.geojson").unwrap());
+    let state_error = without_state["state_errors"][0].as_str().unwrap();
+    assert!(state_error.contains("incremental.json"), "{state_error}");
 }

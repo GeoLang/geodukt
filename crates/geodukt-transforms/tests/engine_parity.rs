@@ -7,7 +7,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use geodukt_core::feature::{Feature, FeatureCollection, Properties, Value};
-use geodukt_core::geometry::{self, Coord, FeatureGeometry, LineString, Point, Polygon, Ring};
+use geodukt_core::geometry::{
+    self, Coord, FeatureGeometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point,
+    Polygon, Ring,
+};
 use geodukt_core::manifest::{Manifest, Sink, Source};
 use geodukt_core::pipeline::{Pipeline, PipelineError, SinkWriter, SourceReader, TransformOp};
 use geodukt_transforms::clip::ClipTransform;
@@ -282,7 +285,7 @@ fn test_a_tiled_engine_filter_matches_the_direct_filter() {
 }
 
 #[test]
-fn test_numbers_and_booleans_match_the_same_features_on_both_paths() {
+fn test_values_of_mixed_types_match_the_same_features_on_both_paths() {
     let values = [
         Value::Integer(5),
         Value::Float(5.0),
@@ -291,8 +294,10 @@ fn test_numbers_and_booleans_match_the_same_features_on_both_paths() {
         Value::Bool(true),
         Value::Bool(false),
         Value::Null,
+        Value::String("5".into()),
+        Value::String("n/a".into()),
     ];
-    let fc = FeatureCollection::new(
+    let mut fc = FeatureCollection::new(
         values
             .iter()
             .enumerate()
@@ -304,6 +309,11 @@ fn test_numbers_and_booleans_match_the_same_features_on_both_paths() {
             .collect(),
         Some(Crs::wgs84()),
     );
+    fc.features.push(Feature {
+        id: None,
+        geometry: FeatureGeometry::Point(Point::new(values.len() as f64, 0.0)),
+        properties: Properties::from([("N".into(), Value::Integer(5))]),
+    });
     let kept = |out: &FeatureCollection| -> Vec<f64> {
         out.features
             .iter()
@@ -317,6 +327,8 @@ fn test_numbers_and_booleans_match_the_same_features_on_both_paths() {
         (toml::Value::Float(5.5), vec![2.0]),
         (toml::Value::Boolean(true), vec![3.0, 4.0]),
         (toml::Value::Integer(0), vec![5.0]),
+        (toml::Value::String("5".into()), vec![7.0]),
+        (toml::Value::String("n/a".into()), vec![8.0]),
     ] {
         let manifest = MANIFEST
             .replace("field = \"kind\"", "field = \"n\"")
@@ -483,6 +495,121 @@ fn test_a_tiled_engine_expression_matches_the_direct_expression() {
         through_engine.features[3].properties.get("half"),
         Some(&Value::Float(1.5))
     );
+}
+
+fn line(corners: &[(f64, f64)]) -> LineString {
+    LineString::new(corners.iter().map(|&(x, y)| Coord::new(x, y)).collect())
+}
+
+fn touching_lines() -> FeatureGeometry {
+    FeatureGeometry::MultiLineString(MultiLineString::new(vec![
+        line(&[(0.0, 600.0), (300.0, 600.0)]),
+        line(&[(400.0, 600.0), (300.0, 600.0)]),
+    ]))
+}
+
+fn seam_crossing_collection() -> FeatureCollection {
+    // geoplumb's tiles are 256 of the median segment length wide, so the seams are at multiples of 256
+    let unit_steps = LineString::new(along(&[(0.0, 1024.0), (1024.0, 1024.0), (1024.0, 0.0)]));
+    let holed = Polygon::new(
+        rect(10.0, 10.0, 500.0, 500.0),
+        vec![rect(200.0, 200.0, 300.0, 300.0)],
+    );
+    let touching_squares = MultiPolygon::new(vec![
+        Polygon::new(rect(600.0, 0.0, 800.0, 200.0), vec![]),
+        Polygon::new(rect(800.0, 0.0, 900.0, 200.0), vec![]),
+    ]);
+    let scattered = MultiPoint::new(vec![
+        Point::new(900.0, 900.0),
+        Point::new(1.0, 1.0),
+        Point::new(300.0, 1.0),
+    ]);
+    let geometries = vec![
+        FeatureGeometry::LineString(unit_steps),
+        touching_lines(),
+        FeatureGeometry::LineString(line(&[(200.0, 700.0), (300.0, 700.0), (200.0, 700.0)])),
+        FeatureGeometry::Polygon(holed.clone()),
+        FeatureGeometry::MultiPolygon(touching_squares),
+        FeatureGeometry::Point(Point::new(0.1 + 0.2, 512.0)),
+        FeatureGeometry::MultiPoint(scattered.clone()),
+        FeatureGeometry::GeometryCollection(vec![
+            FeatureGeometry::MultiPoint(scattered),
+            FeatureGeometry::Polygon(holed),
+            touching_lines(),
+        ]),
+    ];
+    FeatureCollection::new(
+        geometries
+            .into_iter()
+            .enumerate()
+            .map(|(n, geometry)| feature(geometry, "keep", n as i64))
+            .collect(),
+        Some(Crs::wgs84()),
+    )
+}
+
+const SCHEMA_MAP_MANIFEST: &str = r#"
+[project]
+name = "parity"
+
+[[source]]
+name = "input"
+format = "geojson"
+path = "in.geojson"
+
+[[transform]]
+name = "renamed"
+input = "input"
+operation = "schema_map"
+rename = { kind = "status" }
+
+[[sink]]
+name = "out"
+input = "renamed"
+format = "geojson"
+path = "out.geojson"
+"#;
+
+#[test]
+fn test_attribute_steps_on_the_engine_keep_the_source_geometry() {
+    let fc = seam_crossing_collection();
+    for (operation, manifest) in [
+        ("filter", MANIFEST),
+        ("schema_map", SCHEMA_MAP_MANIFEST),
+        ("expression", EXPRESSION_MANIFEST),
+    ] {
+        let (out, _) = through_engine(manifest, operation, &fc);
+        assert_eq!(out.len(), fc.len(), "{operation}");
+        for (n, (got, want)) in out.features.iter().zip(&fc.features).enumerate() {
+            assert!(
+                geometry::equals(&got.geometry, &want.geometry),
+                "{operation} changed feature {n}, a {}",
+                geometry::type_name(&want.geometry)
+            );
+        }
+    }
+}
+
+#[test]
+fn test_a_filter_keeps_a_line_with_no_length() {
+    let mut fc = collection();
+    fc.features.push(feature(
+        FeatureGeometry::LineString(line(&[(5.0, 5.0), (5.0, 5.0)])),
+        "keep",
+        4,
+    ));
+    let transforms: HashMap<String, Box<dyn TransformOp>> = HashMap::from([(
+        "filter".to_string(),
+        Box::new(FilterTransform) as Box<dyn TransformOp>,
+    )]);
+    let writer = Writer::default();
+    Pipeline::new(Manifest::from_toml(MANIFEST).unwrap())
+        .unwrap()
+        .execute(&Reader(fc), &transforms, &writer)
+        .unwrap();
+    let out = writer.0.lock().unwrap().take().unwrap();
+    let kept: Vec<Option<&Value>> = out.features.iter().map(|f| f.properties.get("n")).collect();
+    assert_eq!(kept, [0, 1, 2, 4].map(Value::Integer).each_ref().map(Some));
 }
 
 const CUSTOM_CRS_MANIFEST: &str = r#"

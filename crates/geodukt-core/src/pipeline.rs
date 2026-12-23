@@ -1,7 +1,9 @@
 //! Pipeline execution — runs the DAG as independent waves.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
 use thiserror::Error;
 
 use crate::dag::{Dag, DagError, Node};
@@ -68,6 +70,14 @@ pub struct Pipeline {
     state_directory: PathBuf,
 }
 
+fn write_state(path: &Path, state: &impl Serialize) -> std::io::Result<()> {
+    let json = serde_json::to_string_pretty(state)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, json)
+}
+
 impl Pipeline {
     /// Create a pipeline from a manifest.
     pub fn new(manifest: Manifest) -> Result<Self, PipelineError> {
@@ -124,12 +134,12 @@ impl Pipeline {
             && IncrementalState::load(&state_path).is_unchanged(&self.manifest, sources)
         {
             return Ok(ExecutionReport {
-                steps: Vec::new(),
                 skipped: true,
+                ..ExecutionReport::default()
             });
         }
 
-        let (report, lineage) = crate::scheduler::ParallelScheduler::execute(
+        let (mut report, lineage) = crate::scheduler::ParallelScheduler::execute(
             &self.dag,
             &order,
             reader,
@@ -141,13 +151,21 @@ impl Pipeline {
         if let Some(sources) = sources_before_the_run {
             let mut state = IncrementalState::load(&state_path);
             state.record(&self.manifest, sources);
-            let _ = state.save(&state_path);
+            if let Err(error) = write_state(&state_path, &state) {
+                report.state_errors.push(format!(
+                    "could not write {}, so the next run will not be skipped: {error}",
+                    state_path.display()
+                ));
+            }
         }
-        if self.manifest.project.lineage
-            && let Ok(json) = serde_json::to_string_pretty(&lineage)
-        {
-            let _ = std::fs::create_dir_all(&self.state_directory);
-            let _ = std::fs::write(self.state_directory.join("lineage.json"), json);
+        if self.manifest.project.lineage {
+            let lineage_path = self.state_directory.join("lineage.json");
+            if let Err(error) = write_state(&lineage_path, &lineage) {
+                report.state_errors.push(format!(
+                    "could not write {}: {error}",
+                    lineage_path.display()
+                ));
+            }
         }
 
         Ok(report)
@@ -164,6 +182,7 @@ impl Pipeline {
 pub struct ExecutionReport {
     pub steps: Vec<StepResult>,
     pub skipped: bool,
+    pub state_errors: Vec<String>,
 }
 
 /// Result of a single pipeline step.
