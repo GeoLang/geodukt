@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - 2026-12-23: the server keeps `incremental.json` and `lineage.json` per caller, in
   `.geodukt/<caller directory>/`. Every caller shared one pair of files.
+- 2026-12-23: GeoPackage sources are read by geoplumb. Blob columns are left out, where they
+  were read as garbled text. Text that is not UTF-8 and infinite numbers fail the read. A
+  deprecated EPSG code is read as its replacement. A `fid` column that is not an integer
+  primary key is kept as a property.
+- 2026-12-23: a GeoPackage source uses its `crs` field, which was ignored. A layer whose
+  `srs_id` has no row in `gpkg_spatial_ref_sys` fails the read without one, where it was read
+  as EPSG:4326.
 
 ### Fixed
 - 2026-12-23: a GeoJSON source is read in the CRS its `crs` member names, where it was read

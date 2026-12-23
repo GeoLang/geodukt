@@ -83,7 +83,7 @@ layer = "centroids"
     ));
     assert_eq!(counts, vec![2, 2, 2]);
 
-    let written = read_geopackage(&output, Some("centroids")).unwrap();
+    let written = read_geopackage(&output, Some("centroids"), None).unwrap();
     assert_eq!(written.len(), 2);
     assert_eq!(written.crs, Some(Crs::wgs84()));
 
@@ -220,7 +220,7 @@ path = "{output}"
     ));
     assert_eq!(counts, vec![1, 1]);
 
-    let written = read_geopackage(&output, None).unwrap();
+    let written = read_geopackage(&output, None, None).unwrap();
     assert_eq!(written.crs, Some(Crs::from_epsg(32633).unwrap()));
     assert_eq!(
         written.features[0].properties.get("name"),
@@ -316,13 +316,13 @@ layer = "centroids"
     ));
     assert_eq!(counts.len(), 4);
 
-    let shapes = read_geopackage(&output, Some("parcels")).unwrap();
+    let shapes = read_geopackage(&output, Some("parcels"), None).unwrap();
     assert_eq!(shapes.len(), 2);
     assert!(matches!(
         shapes.features[0].geometry,
         FeatureGeometry::Polygon(_)
     ));
-    let points = read_geopackage(&output, Some("centroids")).unwrap();
+    let points = read_geopackage(&output, Some("centroids"), None).unwrap();
     assert_eq!(points.len(), 2);
     assert!(matches!(
         points.features[0].geometry,
@@ -413,7 +413,7 @@ layer = "any"
     ));
 
     let joined_names = |layer: &str| -> Vec<Option<Value>> {
-        let written = read_geopackage(&output, Some(layer)).unwrap();
+        let written = read_geopackage(&output, Some(layer), None).unwrap();
         written
             .features
             .iter()
@@ -813,7 +813,7 @@ fn test_ids_that_cannot_be_a_fid_go_in_an_id_column() {
     ] {
         geojson_with_ids(&input, ids.as_array().unwrap());
         convert(("geojson", &input), "", "in", ("geopackage", &package));
-        let written = read_geopackage(&package, None).unwrap();
+        let written = read_geopackage(&package, None, None).unwrap();
         let rows: Vec<_> = written
             .features
             .iter()

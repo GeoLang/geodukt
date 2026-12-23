@@ -99,7 +99,8 @@ A source also accepts a `crs` field: `EPSG:<code>`, WKT, PROJJSON or a PROJ
 string. Write WKT in a TOML literal string, `crs = '...'`, since it holds
 double quotes. A CSV source reads its points in it, EPSG:4326 when it is
 absent. A shapefile source reads in it, and in the CRS of its `.prj` when it
-is absent. Other formats ignore it. It does not reproject, use a `reproject`
+is absent. A GeoPackage source reads in it, and in the CRS of its layer when it
+is absent. A GeoJSON source ignores it. It does not reproject, use a `reproject`
 transform to change a CRS. `from_crs` and `to_crs` on `reproject` take the
 same forms. A CRS without an EPSG code is shown by its name, in `/validate`
 for example.
@@ -124,9 +125,8 @@ it was.
 
 A layer name, and every property key a GeoPackage sink writes, can hold any
 character except a double quote and a NUL, and cannot be empty. Such a name
-fails the step before any SQL runs, so rename it with `schema_map` first. A
-source without `layer` fails the same way when the file's first feature table
-has such a name.
+fails the step before the file is opened, so rename it with `schema_map` first.
+A source fails when its table or one of its columns has such a name.
 
 A GeoPackage sink drops a property key that matches `fid` or `geom` in any ASCII
 case, because the sink table already has those two columns, the primary key and
@@ -163,7 +163,7 @@ feature.
 What each format carries:
 
 - **GeoJSON** holds any geometry type and is read in the CRS its `crs` member names, EPSG:4326 when it has none. A `crs` member that names no known CRS fails the read. A layer in another CRS is reprojected to EPSG:4326 on write. A feature's `id`, a string or a number, is read and written. An `id` of another type fails the read. A float that is NaN or infinite fails the write.
-- **GeoPackage** round-trips geometry, attribute types (integer, float, text, null), and the CRS, as an EPSG code or, for a CRS without one, as the WKT in `gpkg_spatial_ref_sys`. A property key matching `fid` or `geom` in any ASCII case is dropped on write, and keys differing only by ASCII case fail the write. Writes go through [geoplumb](https://github.com/GeoLang/geoplumb), which adds an R-tree index. A collection without a CRS is written as EPSG:4326, and a float that is NaN or infinite fails the write. A boolean column is written as `BOOLEAN` and reads back as 0 or 1, and booleans mixed with numbers in one column are written as text. A row with a NULL geometry is skipped on read, and a geometry that cannot be decoded fails the read naming its row. A feature's id is read from the layer's primary key. On write the ids become the `fid` when all of them are different whole numbers from 0 up, and a feature without an id gets an unused number. When any id is a string, negative, a fraction or repeated, every id is written to a column named `id` and the `fid` is the row's position, counted from 0. A feature with a different value in a property named `id` then fails the write. That column is an ordinary property when the layer is read again.
+- **GeoPackage** round-trips geometry, attribute types (integer, float, text, null), and the CRS, as an EPSG code or, for a CRS without one, as the WKT in `gpkg_spatial_ref_sys`. A property key matching `fid` or `geom` in any ASCII case is dropped on write, and keys differing only by ASCII case fail the write. Writes go through [geoplumb](https://github.com/GeoLang/geoplumb), which adds an R-tree index. A collection without a CRS is written as EPSG:4326, and a float that is NaN or infinite fails the write. A boolean column is written as `BOOLEAN` and reads back as 0 or 1, and booleans mixed with numbers in one column are written as text. Reads go through geoplumb too. A layer whose `srs_id` has no row in `gpkg_spatial_ref_sys` fails the read unless the source has a `crs`, and a deprecated EPSG code is read as its replacement. A row with a NULL geometry is skipped on read, and a geometry that cannot be decoded fails the read naming its row. A blob column other than the geometry is left out. Text that is not UTF-8 and an infinite number fail the read. A feature's id is read from the layer's primary key. On write the ids become the `fid` when all of them are different whole numbers from 0 up, and a feature without an id gets an unused number. When any id is a string, negative, a fraction or repeated, every id is written to a column named `id` and the `fid` is the row's position, counted from 0. A feature with a different value in a property named `id` then fails the write. That column is an ordinary property when the layer is read again.
 - **Shapefile** writes the .shp, .shx and .dbf files, plus a .prj in ESRI WKT1, as GDAL writes it, when the collection has a CRS. The format holds one geometry type per file, attribute names up to 10 bytes and field widths up to 254 bytes. A numeric column that holds a fraction is written with 8 decimal places. A collection that breaks any of those limits fails the run instead of being written with data lost. Reads go through geoplumb: a numeric column holding only whole numbers reads as integers, a logical column as booleans, and text is decoded in the encoding the .cpg or the .dbf header names. A record with a null shape is skipped. A .prj matching no EPSG code reads as a CRS without a code, and a read with neither a source `crs` nor a .prj fails. Feature ids are not written, and features read from a shapefile have none.
 - **CSV** carries point geometry only, as a `lon,lat` pair followed by one column per property. Writing anything but a point fails the run. Reads go through geoplumb and take the first column named `lon`, `longitude` or `x` and the first named `lat`, `latitude` or `y`, in any case. A coordinate that is not a finite number fails the read. CSV stores no types, so a read infers one per cell: a string that looks like a number comes back as a number, `true`/`false` come back as strings, and an empty cell comes back as an empty string rather than null. Headers keep their case. Feature ids are not written, and features read from a CSV have none.
 
@@ -208,7 +208,7 @@ the engine dispatches on.
   ],
   "formats": [
     {"name": "geopackage", "aliases": ["gpkg"], "reads": true, "writes": true,
-     "fields": ["path", "layer"], "description": "GeoPackage layer, keeps geometry, feature ids, attribute types, and the CRS"}
+     "fields": ["path", "layer", "crs"], "description": "GeoPackage layer, keeps geometry, feature ids, attribute types, and the CRS, the crs from the source or else the layer's"}
   ]
 }
 ```
@@ -462,7 +462,7 @@ the boundary and drops points outside it on either path.
 ```
 geodukt-core        DAG, wave scheduler, routing onto geoplumb
 geodukt-transforms  spatial operations and the operation registry
-geodukt-io          GeoJSON, GeoPackage, Shapefile and CSV readers and writers, geoplumb's for shapefile and CSV reads, the GeoJSON CRS and GeoPackage writes
+geodukt-io          GeoJSON, GeoPackage, Shapefile and CSV readers and writers, geoplumb's for GeoPackage, shapefile and CSV reads, the GeoJSON CRS and GeoPackage writes
 geodukt-server      REST API for validation, runs, /gp tools and statistics
 geodukt-cli         the geodukt binary
 ```

@@ -7,6 +7,9 @@ use geodukt_core::geometry::{
     Coord, FeatureGeometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
     Ring, equals,
 };
+use geodukt_core::manifest::Source;
+use geodukt_core::pipeline::SourceReader;
+use geodukt_io::formats::MultiFormatReader;
 use geodukt_io::geopackage_io::{read_geopackage, write_geopackage};
 use geoplumb::Crs;
 
@@ -39,7 +42,7 @@ fn test_geopackage_roundtrip() {
     let fc = FeatureCollection::new(features, None);
     write_geopackage(&path, &fc, "test_layer").unwrap();
 
-    let result = read_geopackage(&path, Some("test_layer")).unwrap();
+    let result = read_geopackage(&path, Some("test_layer"), None).unwrap();
     assert_eq!(result.features.len(), 2);
     assert_eq!(
         result.features[0].properties.get("name"),
@@ -70,7 +73,7 @@ fn test_geopackage_auto_table_detection() {
     write_geopackage(&path, &fc, "auto_layer").unwrap();
 
     // Read without specifying table name
-    let result = read_geopackage(&path, None).unwrap();
+    let result = read_geopackage(&path, None, None).unwrap();
     assert_eq!(result.features.len(), 1);
 }
 
@@ -115,7 +118,7 @@ fn test_geopackage_preserves_geometry_and_crs() {
     );
     write_geopackage(&path, &fc, "shapes").unwrap();
 
-    let back = read_geopackage(&path, Some("shapes")).unwrap();
+    let back = read_geopackage(&path, Some("shapes"), None).unwrap();
     assert_eq!(back.crs, Some(Crs::web_mercator()));
     assert!(equals(&back.features[0].geometry, &polygon));
     assert!(equals(&back.features[1].geometry, &line));
@@ -148,7 +151,7 @@ fn test_geopackage_preserves_attribute_types() {
     );
     write_geopackage(&path, &fc, "typed").unwrap();
 
-    let back = read_geopackage(&path, Some("typed")).unwrap();
+    let back = read_geopackage(&path, Some("typed"), None).unwrap();
     assert_eq!(
         back.features[0].properties.get("count"),
         Some(&Value::Integer(7))
@@ -206,8 +209,14 @@ fn test_geopackage_write_replaces_layer() {
     write_geopackage(&path, &fc, "layer_a").unwrap();
 
     // re-running the same sink replaces its rows and leaves the other layer alone
-    assert_eq!(read_geopackage(&path, Some("layer_a")).unwrap().len(), 1);
-    assert_eq!(read_geopackage(&path, Some("layer_b")).unwrap().len(), 1);
+    assert_eq!(
+        read_geopackage(&path, Some("layer_a"), None).unwrap().len(),
+        1
+    );
+    assert_eq!(
+        read_geopackage(&path, Some("layer_b"), None).unwrap().len(),
+        1
+    );
 }
 
 #[test]
@@ -242,7 +251,7 @@ fn test_geopackage_failed_write_keeps_the_previous_file() {
     );
     write_geopackage(&path, &clashing, "layer").unwrap_err();
 
-    let back = read_geopackage(&path, Some("layer")).unwrap();
+    let back = read_geopackage(&path, Some("layer"), None).unwrap();
     assert_eq!(
         back.features[0].properties,
         HashMap::from([("id".to_string(), Value::Integer(1))])
@@ -261,7 +270,10 @@ fn test_geopackage_roundtrips_a_crs_without_an_epsg_code() {
 
     write_geopackage(&path, &fc, "layer").unwrap();
 
-    let back = read_geopackage(&path, Some("layer")).unwrap().crs.unwrap();
+    let back = read_geopackage(&path, Some("layer"), None)
+        .unwrap()
+        .crs
+        .unwrap();
     assert_eq!(back.epsg(), None);
     assert_eq!(back.to_string(), "Custom_TM");
     let (written, read) = (crs.projicio().unwrap(), back.projicio().unwrap());
@@ -353,7 +365,7 @@ fn test_geopackage_wkb_roundtrips_every_geometry_type() {
     );
     write_geopackage(&path, &fc, "shapes").unwrap();
 
-    let back = read_geopackage(&path, Some("shapes")).unwrap();
+    let back = read_geopackage(&path, Some("shapes"), None).unwrap();
     assert_eq!(back.len(), geometries.len());
     for (before, after) in geometries.iter().zip(&back.features) {
         assert!(
@@ -393,7 +405,7 @@ fn test_geopackage_roundtrips_a_layer_name_and_key_with_punctuation() {
     );
     write_geopackage(&path, &fc, "osm-pois 2026").unwrap();
 
-    let back = read_geopackage(&path, Some("osm-pois 2026")).unwrap();
+    let back = read_geopackage(&path, Some("osm-pois 2026"), None).unwrap();
     assert_eq!(back.len(), 1);
     assert_eq!(
         back.features[0].properties.get("addr:street"),
@@ -432,9 +444,11 @@ fn test_geopackage_refuses_an_empty_layer_name() {
     assert!(!path.exists());
 
     write_geopackage(&path, &one_point_with("id"), "layer").unwrap();
-    let read_error = read_geopackage(&path, Some("")).unwrap_err().to_string();
+    let read_error = read_geopackage(&path, Some(""), None)
+        .unwrap_err()
+        .to_string();
     assert!(
-        read_error.contains("layer name cannot be empty"),
+        read_error.contains("has no geometry column"),
         "{read_error}"
     );
 }
@@ -462,15 +476,12 @@ fn test_geopackage_read_refuses_a_layer_name_with_a_double_quote() {
     let path = dir.path().join("in.gpkg");
     write_geopackage(&path, &one_point_with("id"), "layer").unwrap();
 
-    let error = read_geopackage(&path, Some("layer\"; DROP TABLE layer; --"))
+    let error = read_geopackage(&path, Some("layer\"; DROP TABLE layer; --"), None)
         .unwrap_err()
         .to_string();
-    assert!(
-        error.contains("layer name") && error.contains("cannot contain a double quote"),
-        "{error}"
-    );
+    assert!(error.contains("has no geometry column"), "{error}");
     assert_eq!(
-        read_geopackage(&path, Some("layer"))
+        read_geopackage(&path, Some("layer"), None)
             .unwrap()
             .features
             .len(),
@@ -478,24 +489,34 @@ fn test_geopackage_read_refuses_a_layer_name_with_a_double_quote() {
     );
 }
 
+fn foreign_geopackage(path: &std::path::Path, pois_columns: &str) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT, srs_id INTEGER PRIMARY KEY,
+             organization TEXT, organization_coordsys_id INTEGER, definition TEXT);
+         CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
+         CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT, srs_id INTEGER);
+         INSERT INTO gpkg_spatial_ref_sys VALUES ('WGS 84', 4326, 'EPSG', 4326, 'undefined');
+         INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
+         INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom', 4326);
+         CREATE TABLE pois ({pois_columns});"
+    ))
+    .unwrap();
+    conn
+}
+
 #[test]
 fn test_geopackage_read_refuses_a_column_name_with_a_double_quote() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("foreign.gpkg");
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
-         CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);
-         INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
-         INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom');
-         CREATE TABLE pois (fid INTEGER PRIMARY KEY, geom BLOB, \"bad\"\"name\" TEXT);",
-    )
-    .unwrap();
-    drop(conn);
+    foreign_geopackage(
+        &path,
+        "fid INTEGER PRIMARY KEY, geom BLOB, \"bad\"\"name\" TEXT",
+    );
 
-    let error = read_geopackage(&path, None).unwrap_err().to_string();
+    let error = read_geopackage(&path, None, None).unwrap_err().to_string();
     assert!(
-        error.contains("column 'bad\"name' cannot contain a double quote"),
+        error.contains("identifier bad\"name contains a double quote"),
         "{error}"
     );
 }
@@ -519,7 +540,7 @@ fn test_geopackage_write_drops_keys_naming_the_reserved_columns_in_any_case() {
 
     write_geopackage(&path, &fc, "layer").unwrap();
 
-    let back = read_geopackage(&path, Some("layer")).unwrap();
+    let back = read_geopackage(&path, Some("layer"), None).unwrap();
     assert!(equals(
         &back.features[0].geometry,
         &FeatureGeometry::Point(Point::new(1.0, 2.0))
@@ -534,15 +555,7 @@ fn test_geopackage_write_drops_keys_naming_the_reserved_columns_in_any_case() {
 fn test_geopackage_read_skips_reserved_columns_declared_in_another_case() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("foreign.gpkg");
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
-         CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);
-         INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
-         INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom');
-         CREATE TABLE pois (FID INTEGER PRIMARY KEY, GEOM BLOB, id INTEGER);",
-    )
-    .unwrap();
+    let conn = foreign_geopackage(&path, "FID INTEGER PRIMARY KEY, GEOM BLOB, id INTEGER");
     conn.execute(
         "INSERT INTO pois (GEOM, id) VALUES (?1, 1)",
         [topoi_core::write_geopackage_geometry(
@@ -553,7 +566,7 @@ fn test_geopackage_read_skips_reserved_columns_declared_in_another_case() {
     .unwrap();
     drop(conn);
 
-    let back = read_geopackage(&path, Some("pois")).unwrap();
+    let back = read_geopackage(&path, Some("pois"), None).unwrap();
     assert!(equals(
         &back.features[0].geometry,
         &FeatureGeometry::Point(Point::new(1.0, 2.0))
@@ -565,15 +578,7 @@ fn test_geopackage_read_skips_reserved_columns_declared_in_another_case() {
 }
 
 fn write_pois(path: &std::path::Path, geometries: &[rusqlite::types::Value]) {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
-         CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);
-         INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
-         INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom');
-         CREATE TABLE pois (fid INTEGER PRIMARY KEY, geom BLOB);",
-    )
-    .unwrap();
+    let conn = foreign_geopackage(path, "fid INTEGER PRIMARY KEY, geom BLOB");
     for geometry in geometries {
         conn.execute("INSERT INTO pois (geom) VALUES (?1)", [geometry])
             .unwrap();
@@ -591,7 +596,7 @@ fn test_geopackage_read_skips_a_row_with_a_null_geometry() {
     let path = dir.path().join("null.gpkg");
     write_pois(&path, &[rusqlite::types::Value::Null, point_blob()]);
 
-    let back = read_geopackage(&path, None).unwrap();
+    let back = read_geopackage(&path, None, None).unwrap();
     assert_eq!(back.len(), 1);
     assert!(equals(
         &back.features[0].geometry,
@@ -611,8 +616,8 @@ fn test_geopackage_read_fails_on_an_unreadable_geometry() {
         let path = dir.path().join("unreadable.gpkg");
         write_pois(&path, &[point_blob(), unreadable]);
 
-        let error = read_geopackage(&path, None).unwrap_err().to_string();
-        assert!(error.contains("layer 'pois' row 2"), "{error}");
+        let error = read_geopackage(&path, None, None).unwrap_err().to_string();
+        assert!(error.contains("table pois: row 2"), "{error}");
     }
 }
 
@@ -656,20 +661,12 @@ fn test_geopackage_id_is_the_primary_key_whatever_its_name() {
         ),
     ] {
         let path = dir.path().join("foreign.gpkg");
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(&format!(
-            "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, srs_id INTEGER);
-             CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);
-             INSERT INTO gpkg_contents VALUES ('pois', 'features', 4326);
-             INSERT INTO gpkg_geometry_columns VALUES ('pois', 'geom');
-             CREATE TABLE pois ({table_columns});"
-        ))
-        .unwrap();
+        let conn = foreign_geopackage(&path, table_columns);
         conn.execute("INSERT INTO pois (ogc_fid, geom) VALUES (41, ?1)", [&blob])
             .unwrap();
         drop(conn);
 
-        let back = read_geopackage(&path, None).unwrap();
+        let back = read_geopackage(&path, None, None).unwrap();
         assert_eq!(back.features[0].id, id, "{table_columns}");
         assert_eq!(
             back.features[0].properties.get("ogc_fid"),
@@ -696,7 +693,7 @@ fn test_geopackage_write_refuses_an_id_property_that_is_not_the_text_id() {
         .properties
         .insert("id".into(), Value::String("a7".into()));
     write_geopackage(&path, &fc, "layer").unwrap();
-    let back = read_geopackage(&path, Some("layer")).unwrap();
+    let back = read_geopackage(&path, Some("layer"), None).unwrap();
     assert_eq!(
         back.features[0].properties,
         HashMap::from([("id".to_string(), Value::String("a7".into()))])
@@ -708,7 +705,38 @@ fn test_geopackage_read_does_not_create_a_missing_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("absent.gpkg");
 
-    let error = read_geopackage(&path, None).unwrap_err().to_string();
-    assert!(error.contains("failed to open"), "{error}");
+    let error = read_geopackage(&path, None, None).unwrap_err().to_string();
+    assert!(error.contains("unable to open database file"), "{error}");
     assert!(!path.exists());
+}
+
+#[test]
+fn test_geopackage_source_crs_is_used_where_the_file_has_no_row_for_its_srs_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unknown-srs.gpkg");
+    write_pois(&path, &[point_blob()]);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("DELETE FROM gpkg_spatial_ref_sys", [])
+        .unwrap();
+    let source = |crs: Option<Crs>| Source {
+        name: "pois".into(),
+        format: "geopackage".into(),
+        path: path.display().to_string(),
+        crs,
+        layer: None,
+    };
+
+    let error = MultiFormatReader
+        .read_source(&source(None))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("srs_id 4326"), "{error}");
+
+    let utm = Crs::from_epsg(32633).unwrap();
+    let read = MultiFormatReader
+        .read_source(&source(Some(utm.clone())))
+        .unwrap();
+    assert_eq!(read.crs, Some(utm));
+    assert_eq!(read.len(), 1);
 }

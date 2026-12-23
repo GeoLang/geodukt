@@ -54,8 +54,8 @@ const FORMATS: &[FormatSpec] = &[
         aliases: &["gpkg"],
         reads: true,
         writes: true,
-        fields: &["path", "layer"],
-        description: "GeoPackage layer, keeps geometry, feature ids, attribute types, and the CRS",
+        fields: &["path", "layer", "crs"],
+        description: "GeoPackage layer, keeps geometry, feature ids, attribute types, and the CRS, the crs from the source or else the layer's",
     },
     FormatSpec {
         name: "shapefile",
@@ -110,7 +110,9 @@ impl SourceReader for MultiFormatReader {
         match format(&source.format).map(|f| f.name) {
             Some("csv") => read_csv(path, source.crs.clone()),
             Some("geojson") => GeoJsonReader.read_source(source),
-            Some("geopackage") => read_geopackage(path, source.layer.as_deref()),
+            Some("geopackage") => {
+                read_geopackage(path, source.layer.as_deref(), source.crs.clone())
+            }
             Some("shapefile") => read_shapefile(path, source.crs.clone()),
             _ => Err(PipelineError::Source {
                 name: source.name.clone(),

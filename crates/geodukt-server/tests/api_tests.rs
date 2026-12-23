@@ -387,7 +387,7 @@ async fn test_operations_catalog_lists_formats_and_their_fields() {
     assert_eq!(gpkg["aliases"], serde_json::json!(["gpkg"]));
     assert_eq!(gpkg["reads"], true);
     assert_eq!(gpkg["writes"], true);
-    assert_eq!(gpkg["fields"], serde_json::json!(["path", "layer"]));
+    assert_eq!(gpkg["fields"], serde_json::json!(["path", "layer", "crs"]));
 
     let geojson = formats.iter().find(|f| f["name"] == "geojson").unwrap();
     assert_eq!(geojson["fields"], serde_json::json!(["path"]));

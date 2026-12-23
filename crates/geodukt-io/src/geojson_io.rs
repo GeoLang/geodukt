@@ -4,11 +4,10 @@ use std::collections::HashMap;
 use std::fs;
 
 use geodukt_core::feature::{Feature, FeatureCollection, Value};
-use geodukt_core::geometry::{Coord, try_map_coords};
 use geodukt_core::manifest::{Sink, Source};
 use geodukt_core::pipeline::{PipelineError, SinkWriter, SourceReader};
 use geodukt_core::routing::to_json;
-use projicio_core::{Coord3d, Transform};
+use projicio_core::Transform;
 use topoi_core::geojson;
 
 /// GeoJSON source reader.
@@ -88,17 +87,10 @@ impl SinkWriter for GeoJsonWriter {
         for feature in &data.features {
             let geometry = match &to_lonlat {
                 None => feature.geometry.clone(),
-                Some(transform) => try_map_coords(&feature.geometry, &|c: Coord| {
-                    transform
-                        .convert(Coord3d::new(c.x, c.y, 0.0))
-                        .map(|lonlat| Coord::new(lonlat.x, lonlat.y))
-                        .map_err(|e| {
-                            sink_err(format!(
-                                "failed to reproject ({}, {}) from {crs} to EPSG:4326: {e}",
-                                c.x, c.y
-                            ))
-                        })
-                })?,
+                Some(transform) => {
+                    geoplumb::elements::project_geometry(&feature.geometry, transform)
+                        .map_err(|e| sink_err(format!("from {crs} to EPSG:4326: {e}")))?
+                }
             };
             let properties = feature
                 .properties

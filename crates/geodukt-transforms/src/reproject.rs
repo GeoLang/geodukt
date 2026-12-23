@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 use geodukt_core::feature::{Feature, FeatureCollection};
-use geodukt_core::geometry::{Coord, FeatureGeometry, try_map_coords};
 use geodukt_core::pipeline::{PipelineError, TransformOp};
 use geoplumb::Crs;
-use projicio_core::{Coord3d, Transform};
+use geoplumb::elements::project_geometry;
+use projicio_core::Transform;
 
 /// Reproject operation: transforms coordinates from one CRS to another.
 pub struct ReprojectTransform;
@@ -44,7 +44,12 @@ impl TransformOp for ReprojectTransform {
             .map(|f| -> Result<Feature, PipelineError> {
                 Ok(Feature {
                     id: f.id.clone(),
-                    geometry: reproject_geometry(&f.geometry, &transform)?,
+                    geometry: project_geometry(&f.geometry, &transform).map_err(|e| {
+                        PipelineError::Transform {
+                            name: "reproject".into(),
+                            message: e.to_string(),
+                        }
+                    })?,
                     properties: f.properties.clone(),
                 })
             })
@@ -58,25 +63,10 @@ impl TransformOp for ReprojectTransform {
     }
 }
 
-fn reproject_geometry(
-    geom: &FeatureGeometry,
-    transform: &Transform,
-) -> Result<FeatureGeometry, PipelineError> {
-    try_map_coords(geom, &|c: Coord| {
-        transform
-            .convert(Coord3d::new(c.x, c.y, 0.0))
-            .map(|converted| Coord::new(converted.x, converted.y))
-            .map_err(|e| PipelineError::Transform {
-                name: "reproject".into(),
-                message: format!("failed to reproject ({}, {}): {e}", c.x, c.y),
-            })
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geodukt_core::geometry::Point;
+    use geodukt_core::geometry::{FeatureGeometry, Point};
 
     #[test]
     fn test_reproject_4326_to_3857() {
