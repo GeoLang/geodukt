@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 - 2026-12-22: `geodukt serve --shared-source-root <DIR>`, repeatable, needs `--caller-root`.
   Every caller's sources may read under it, sinks may not. The server does not start if it
