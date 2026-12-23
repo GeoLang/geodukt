@@ -26,11 +26,14 @@ impl SourceReader for GeoJsonReader {
             name: path.to_string(),
             message: format!("invalid GeoJSON: {e}"),
         })?;
+        let crs = geoplumb::elements::geojson_crs(&content).map_err(|e| PipelineError::Source {
+            name: path.to_string(),
+            message: e.to_string(),
+        })?;
 
-        // rfc 7946 fixes geojson coordinates to wgs84 lon/lat
         Ok(FeatureCollection::new(
             features_with_geometry(parsed),
-            Some(geoplumb::Crs::wgs84()),
+            Some(crs),
         ))
     }
 }
@@ -235,6 +238,51 @@ mod tests {
         };
         assert!((lonlat.x - 10.0).abs() < 1e-9, "{lonlat:?}");
         assert!((lonlat.y - 45.0).abs() < 1e-9, "{lonlat:?}");
+    }
+
+    fn read_point_with_crs_member(member: &str) -> Result<FeatureCollection, PipelineError> {
+        let mut file = NamedTempFile::new().unwrap();
+        write!(
+            file,
+            r#"{{"type":"FeatureCollection",{member}"features":[{{"type":"Feature","properties":{{}},"geometry":{{"type":"Point","coordinates":[1000.0,2000.0]}}}}]}}"#
+        )
+        .unwrap();
+        GeoJsonReader.read_source(&Source {
+            name: "in".into(),
+            format: "geojson".into(),
+            path: file.path().display().to_string(),
+            crs: None,
+            layer: None,
+        })
+    }
+
+    #[test]
+    fn test_the_crs_member_is_the_crs_of_the_collection() {
+        let named = |name: &str| {
+            read_point_with_crs_member(&format!(
+                r#""crs":{{"type":"name","properties":{{"name":"{name}"}}}},"#
+            ))
+        };
+        for (read, crs) in [
+            (
+                named("urn:ogc:def:crs:EPSG::3857"),
+                geoplumb::Crs::web_mercator(),
+            ),
+            (
+                named("urn:ogc:def:crs:OGC:1.3:CRS84"),
+                geoplumb::Crs::wgs84(),
+            ),
+            (read_point_with_crs_member(""), geoplumb::Crs::wgs84()),
+            (
+                read_point_with_crs_member(r#""crs":null,"#),
+                geoplumb::Crs::wgs84(),
+            ),
+        ] {
+            assert_eq!(read.unwrap().crs, Some(crs));
+        }
+
+        let error = named("no such crs").unwrap_err().to_string();
+        assert!(error.contains("no such crs"), "{error}");
     }
 
     #[test]

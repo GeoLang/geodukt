@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- 2026-12-23: the server keeps `incremental.json` and `lineage.json` per caller, in
+  `.geodukt/<caller directory>/`. Every caller shared one pair of files.
+
+### Fixed
+- 2026-12-23: a GeoJSON source is read in the CRS its `crs` member names, where it was read
+  as EPSG:4326. A member that names no known CRS fails the read.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

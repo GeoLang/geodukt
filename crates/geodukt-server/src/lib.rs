@@ -9,6 +9,7 @@ pub mod runs;
 mod statistics;
 pub mod validate;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -22,12 +23,12 @@ use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
 
 use auth::{AuthConfig, Caller};
-use caller_roots::CallerRoots;
+use caller_roots::{CallerRoots, caller_directory_name};
 use runs::{RunOutcome, rfc3339_millis};
 pub use runs::{RunRecord, RunStatus, RunStore, StepRecord, StepStatus};
 
 use geodukt_core::manifest::Manifest;
-use geodukt_core::pipeline::{Pipeline, StepResult};
+use geodukt_core::pipeline::{Pipeline, STATE_DIRECTORY, StepResult};
 use geodukt_io::formats::{FormatSpec, MultiFormatReader, MultiFormatWriter, formats};
 use geodukt_transforms::registry::{OperationSpec, default_registry, operations};
 
@@ -187,6 +188,11 @@ async fn trigger_run(
 
     let pipeline = Pipeline::new(manifest.clone())
         .map_err(|e| RunError::BadRequest(format!("Pipeline error: {e}")))?;
+    let pipeline = match caller.sub() {
+        Some(subject) => pipeline
+            .with_state_directory(Path::new(STATE_DIRECTORY).join(caller_directory_name(&subject))),
+        None => pipeline,
+    };
 
     validate::check_missing_parameters(&manifest).map_err(RunError::Rejected)?;
 

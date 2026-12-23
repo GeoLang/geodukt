@@ -24,7 +24,7 @@ pub struct Project {
     /// Skip a run when the manifest, its source files and its outputs are unchanged since the last one.
     #[serde(default)]
     pub incremental: bool,
-    /// Write `.geodukt/lineage.json` after a successful run.
+    /// Write `lineage.json` in the state directory after a successful run.
     #[serde(default)]
     pub lineage: bool,
     /// Fail a transform whose output has invalid geometries.

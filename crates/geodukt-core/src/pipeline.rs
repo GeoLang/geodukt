@@ -1,7 +1,7 @@
 //! Pipeline execution — runs the DAG as independent waves.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::dag::{Dag, DagError, Node};
@@ -59,17 +59,31 @@ pub trait SinkWriter: Send + Sync {
     fn write_sink(&self, data: &FeatureCollection, sink: &Sink) -> Result<(), PipelineError>;
 }
 
+pub const STATE_DIRECTORY: &str = ".geodukt";
+
 /// Pipeline executor — runs the DAG with pluggable source/transform/sink implementations.
 pub struct Pipeline {
     dag: Dag,
     manifest: Manifest,
+    state_directory: PathBuf,
 }
 
 impl Pipeline {
     /// Create a pipeline from a manifest.
     pub fn new(manifest: Manifest) -> Result<Self, PipelineError> {
         let dag = Dag::from_manifest(&manifest)?;
-        Ok(Self { dag, manifest })
+        Ok(Self {
+            dag,
+            manifest,
+            state_directory: PathBuf::from(STATE_DIRECTORY),
+        })
+    }
+
+    pub fn with_state_directory(self, state_directory: PathBuf) -> Self {
+        Self {
+            state_directory,
+            ..self
+        }
     }
 
     /// The nodes in execution order, for inspecting a plan without running it.
@@ -100,14 +114,14 @@ impl Pipeline {
             .topological_order()
             .map_err(|e| Box::new(ExecutionFailure::before_start(e.into())))?;
 
-        let state_path = Path::new(".geodukt/incremental.json");
+        let state_path = self.state_directory.join("incremental.json");
         let sources_before_the_run = self
             .manifest
             .project
             .incremental
             .then(|| sources_digest(&self.manifest));
         if let Some(sources) = &sources_before_the_run
-            && IncrementalState::load(state_path).is_unchanged(&self.manifest, sources)
+            && IncrementalState::load(&state_path).is_unchanged(&self.manifest, sources)
         {
             return Ok(ExecutionReport {
                 steps: Vec::new(),
@@ -125,15 +139,15 @@ impl Pipeline {
         )?;
 
         if let Some(sources) = sources_before_the_run {
-            let mut state = IncrementalState::load(state_path);
+            let mut state = IncrementalState::load(&state_path);
             state.record(&self.manifest, sources);
-            let _ = state.save(state_path);
+            let _ = state.save(&state_path);
         }
         if self.manifest.project.lineage
             && let Ok(json) = serde_json::to_string_pretty(&lineage)
         {
-            let _ = std::fs::create_dir_all(".geodukt");
-            let _ = std::fs::write(".geodukt/lineage.json", json);
+            let _ = std::fs::create_dir_all(&self.state_directory);
+            let _ = std::fs::write(self.state_directory.join("lineage.json"), json);
         }
 
         Ok(report)
