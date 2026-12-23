@@ -452,17 +452,16 @@ all ready. The head of a pipeline that
 graph instead of the in-memory transforms: a source whose next operation is
 `filter`, `schema_map`, `clip` or `expression` becomes a geoplumb source, those
 operations become geoplumb elements, and the features come back at the first
-node geoplumb cannot run, pulled over the whole extent. Features that went
-through no `clip` get their source geometry back unchanged, so a run keeps the
+node geoplumb cannot run, pulled over the whole extent. A feature comes back with
+its source geometry, cut by the `clip` steps it went through, so a run keeps the
 source collection in memory until it ends. An `expression` using `$area`, `$length`, `$num_vertices` or
 `$geom_type` stays off geoplumb, because geoplumb splits features at tile seams.
 Feature counts per step are the same either way. A source with no such operation
 under it does not use geoplumb.
 
 Both paths run the same geometry code. `clip` intersects polygons, cuts lines at
-the boundary and drops points outside it on either path. On geoplumb a `clip` also
-merges the pieces of a feature that crosses a tile seam, so touching lines or
-polygons of one multi-part feature can come back as one part.
+the boundary and drops points outside it on either path. Touching lines of one
+multi-part feature stay separate parts, and touching polygons are merged.
 
 ## Crates
 

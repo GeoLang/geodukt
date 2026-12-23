@@ -590,6 +590,22 @@ fn test_attribute_steps_on_the_engine_keep_the_source_geometry() {
     }
 }
 
+fn through_pipeline(
+    manifest: &str,
+    operation: &str,
+    transform: impl TransformOp + 'static,
+    fc: &FeatureCollection,
+) -> FeatureCollection {
+    let transforms: HashMap<String, Box<dyn TransformOp>> =
+        HashMap::from([(operation.to_string(), Box::new(transform) as Box<_>)]);
+    let writer = Writer::default();
+    Pipeline::new(Manifest::from_toml(manifest).unwrap())
+        .unwrap()
+        .execute(&Reader(fc.clone()), &transforms, &writer)
+        .unwrap();
+    writer.0.lock().unwrap().take().unwrap()
+}
+
 #[test]
 fn test_a_filter_keeps_a_line_with_no_length() {
     let mut fc = collection();
@@ -598,18 +614,108 @@ fn test_a_filter_keeps_a_line_with_no_length() {
         "keep",
         4,
     ));
-    let transforms: HashMap<String, Box<dyn TransformOp>> = HashMap::from([(
-        "filter".to_string(),
-        Box::new(FilterTransform) as Box<dyn TransformOp>,
-    )]);
-    let writer = Writer::default();
-    Pipeline::new(Manifest::from_toml(MANIFEST).unwrap())
-        .unwrap()
-        .execute(&Reader(fc), &transforms, &writer)
-        .unwrap();
-    let out = writer.0.lock().unwrap().take().unwrap();
+    let out = through_pipeline(MANIFEST, "filter", FilterTransform, &fc);
     let kept: Vec<Option<&Value>> = out.features.iter().map(|f| f.properties.get("n")).collect();
     assert_eq!(kept, [0, 1, 2, 4].map(Value::Integer).each_ref().map(Some));
+}
+
+fn clip_step(name: &str, input: &str, [min_x, min_y, max_x, max_y]: [f64; 4]) -> String {
+    format!(
+        r#"
+[[transform]]
+name = "{name}"
+input = "{input}"
+operation = "clip"
+min_x = {min_x:?}
+min_y = {min_y:?}
+max_x = {max_x:?}
+max_y = {max_y:?}
+"#
+    )
+}
+
+fn clipped_directly(
+    fc: &FeatureCollection,
+    [min_x, min_y, max_x, max_y]: [f64; 4],
+) -> FeatureCollection {
+    let params = HashMap::from([
+        ("min_x".into(), toml::Value::Float(min_x)),
+        ("min_y".into(), toml::Value::Float(min_y)),
+        ("max_x".into(), toml::Value::Float(max_x)),
+        ("max_y".into(), toml::Value::Float(max_y)),
+    ]);
+    ClipTransform::new().apply(fc, &params).unwrap()
+}
+
+#[test]
+fn test_clips_on_the_engine_return_the_parts_of_the_direct_clip() {
+    let fc = seam_crossing_collection();
+    let first_box = [100.0, 50.0, 850.0, 950.0];
+    for second_box in [
+        [0.0, 0.0, 1024.0, 1024.0],
+        [250.0, 100.0, 350.0, 650.0],
+        [220.0, 220.0, 280.0, 720.0],
+        [700.0, 0.0, 1024.0, 1024.0],
+    ] {
+        let manifest = format!(
+            r#"
+[project]
+name = "clip-parity"
+
+[[source]]
+name = "input"
+format = "geojson"
+path = "in.geojson"
+{}{}
+[[sink]]
+name = "out"
+input = "second"
+format = "geojson"
+path = "out.geojson"
+"#,
+            clip_step("first", "input", first_box),
+            clip_step("second", "first", second_box),
+        );
+        let (out, counts) = through_engine(&manifest, "clip", &fc);
+        let first = clipped_directly(&fc, first_box);
+        let direct = clipped_directly(&first, second_box);
+
+        assert!(!direct.is_empty(), "{second_box:?}");
+        assert_eq!(
+            counts,
+            [fc.len(), first.len(), direct.len(), direct.len()],
+            "{second_box:?}"
+        );
+        for (got, want) in out.features.iter().zip(&direct.features) {
+            assert_eq!(got.properties, want.properties, "{second_box:?}");
+            assert!(
+                geometry::equals(&got.geometry, &want.geometry),
+                "{second_box:?} feature {:?}: {:?}, direct {:?}",
+                want.properties.get("n"),
+                got.geometry,
+                want.geometry
+            );
+        }
+    }
+}
+
+#[test]
+fn test_a_clip_keeps_a_part_with_no_length() {
+    let mut fc = clip_collection();
+    fc.features.push(feature(
+        FeatureGeometry::MultiLineString(MultiLineString::new(vec![
+            line(&[(200.0, 300.0), (200.0, 300.0)]),
+            line(&[(450.0, 300.0), (500.0, 300.0)]),
+        ])),
+        "keep",
+        4,
+    ));
+    let out = through_pipeline(CLIP_MANIFEST, "clip", ClipTransform::new(), &fc);
+    let direct = clipped_directly(&fc, [100.0, 100.0, 400.0, 400.0]);
+    assert_eq!(out.len(), direct.len());
+    let (got, want) = (&out.features[3], &direct.features[3]);
+    assert_eq!(got.properties, want.properties);
+    assert!(geometry::equals(&got.geometry, &want.geometry));
 }
 
 const CUSTOM_CRS_MANIFEST: &str = r#"

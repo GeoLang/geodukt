@@ -4,8 +4,8 @@
 //! operation the engine can run, becomes a `VecSrc`. The run of mappable
 //! transforms under it becomes elements. Everything else stays on the
 //! [`crate::pipeline::TransformOp`] path, reached through a full-extent pull.
-//! Under a clip the pulled fragments are dissolved back into whole features,
-//! everywhere else a feature gets its source geometry back.
+//! A feature that comes back gets its source geometry, cut by the clips it went
+//! through.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -19,6 +19,7 @@ use geoplumb::{
     Bbox, CapsSet, Chunk, Constraint, Engine, Graph, NodeId, Transform as Element, VectorChunk,
     WindowReq,
 };
+use topoi_core::clip_to_boundary;
 
 use crate::dag::Node;
 use crate::feature::{Feature, FeatureCollection, Properties, Value};
@@ -43,10 +44,9 @@ struct EngineRun {
     source: Arc<FeatureCollection>,
 }
 
-#[derive(Clone, Copy)]
 struct EngineNode {
     id: NodeId,
-    is_clipped: bool,
+    clip_boundaries: Vec<MultiPolygon>,
 }
 
 /// Which nodes of a run go on the engine, and the engines holding them.
@@ -123,7 +123,7 @@ impl EngineRouter {
         let root = graph.add_source(Box::new(src));
         let source_node = EngineNode {
             id: root,
-            is_clipped: false,
+            clip_boundaries: Vec::new(),
         };
         let mut nodes = HashMap::from([(source.name.clone(), source_node)]);
         for node in order {
@@ -131,12 +131,16 @@ impl EngineRouter {
             if !self.is_mappable(&t.name) {
                 continue;
             }
-            let (Some(&parent), Some(el)) = (nodes.get(&t.input), element(t)) else {
+            let (Some(parent), Some(el)) = (nodes.get(&t.input), element(t)) else {
                 continue;
             };
+            let mut clip_boundaries = parent.clip_boundaries.clone();
+            if t.operation == "clip" {
+                clip_boundaries.extend(clip_boundary(t));
+            }
             let node = EngineNode {
                 id: graph.add_transform(parent.id, el),
-                is_clipped: parent.is_clipped || t.operation == "clip",
+                clip_boundaries,
             };
             nodes.insert(t.name.clone(), node);
         }
@@ -185,7 +189,7 @@ impl EngineRouter {
         materialize: bool,
     ) -> Result<(usize, Option<FeatureCollection>), PipelineError> {
         let run = &self.engines[self.owner[name]];
-        let node = run.nodes[name];
+        let node = &run.nodes[name];
         let req = WindowReq {
             bbox: run.extent,
             resolution: run.engine.grid(node.id).base_resolution,
@@ -197,6 +201,11 @@ impl EngineRouter {
                 name: name.to_string(),
                 message: format!("engine pull: {e}"),
             })?;
+        if materialize {
+            let collection =
+                collection_from_source(chunk, name, &run.source, &node.clip_boundaries)?;
+            return Ok((collection.len(), Some(collection)));
+        }
         // every fragment of a feature carries the feature's id, so the
         // distinct ids are the feature count
         let count = chunk
@@ -205,16 +214,7 @@ impl EngineRouter {
             .map(|f| f.id)
             .collect::<HashSet<u64>>()
             .len();
-        let collection = materialize
-            .then(|| {
-                if node.is_clipped {
-                    clipped_collection(chunk.dissolve(), name, &run.source)
-                } else {
-                    unclipped_collection(chunk, name, &run.source)
-                }
-            })
-            .transpose()?;
-        Ok((count, collection))
+        Ok((count, None))
     }
 }
 
@@ -300,7 +300,9 @@ fn element(t: &Transform) -> Option<Box<dyn Element>> {
             }))
         }
         "schema_map" => Some(Box::new(schema(t)?)),
-        "clip" => Some(Box::new(clip(t)?)),
+        "clip" => Some(Box::new(VecClip {
+            boundary: clip_boundary(t)?,
+        })),
         "expression" => Some(Box::new(expression(t)?)),
         _ => None,
     }
@@ -410,7 +412,7 @@ fn expression(t: &Transform) -> Option<VecExpression> {
     VecExpression::new(columns).ok()
 }
 
-fn clip(t: &Transform) -> Option<VecClip> {
+fn clip_boundary(t: &Transform) -> Option<MultiPolygon> {
     let edge = |name: &str| -> Option<f64> { number(t.params.get(name)?) };
     let (min_x, min_y) = (edge("min_x")?, edge("min_y")?);
     let (max_x, max_y) = (edge("max_x")?, edge("max_y")?);
@@ -421,9 +423,7 @@ fn clip(t: &Transform) -> Option<VecClip> {
         Coord::new(min_x, max_y),
         Coord::new(min_x, min_y),
     ]);
-    Some(VecClip {
-        boundary: MultiPolygon::new(vec![Polygon::new(ring, vec![])]),
-    })
+    Some(MultiPolygon::new(vec![Polygon::new(ring, vec![])]))
 }
 
 /// A manifest may write a number as `0` or `0.0` and mean the same edge.
@@ -470,20 +470,22 @@ pub fn from_json(value: &serde_json::Value) -> Option<Value> {
     })
 }
 
-fn has_only_lines_without_length(geometry: &FeatureGeometry) -> bool {
-    let parts = GeometryParts::of(geometry);
-    let has_length = |line: &&LineString| line.coords().windows(2).any(|pair| pair[0] != pair[1]);
-    parts.points.is_empty() && parts.polygons.is_empty() && !parts.lines.iter().any(has_length)
+fn has_line_without_length(geometry: &FeatureGeometry) -> bool {
+    let has_length = |line: &LineString| line.coords().windows(2).any(|pair| pair[0] != pair[1]);
+    GeometryParts::of(geometry)
+        .lines
+        .into_iter()
+        .any(|line| !has_length(line))
 }
 
 /// Bounds of the whole collection. None when it is empty, when a feature
-/// has no coordinates or only lines of no length, or when a coordinate is not
+/// has no coordinates or a line of no length, or when a coordinate is not
 /// finite: a pull would lose the feature or land it nowhere.
 fn extent(fc: &FeatureCollection) -> Option<(f64, f64, f64, f64)> {
     let mut bounds: Option<(f64, f64, f64, f64)> = None;
     for f in &fc.features {
         let coords = geometry::coords(&f.geometry);
-        if coords.is_empty() || has_only_lines_without_length(&f.geometry) {
+        if coords.is_empty() || has_line_without_length(&f.geometry) {
             return None;
         }
         for c in coords {
@@ -538,38 +540,25 @@ fn properties_from(
         .collect()
 }
 
-fn clipped_collection(
-    dissolved: VectorChunk,
-    name: &str,
-    source: &FeatureCollection,
-) -> Result<FeatureCollection, PipelineError> {
-    // dissolve sorts by feature id, and VecSrc numbers the features in collection order
-    let features = dissolved
-        .features
-        .into_iter()
-        .map(|f| {
-            Ok(Feature {
-                id: source.features[f.id as usize].id.clone(),
-                geometry: f.geometry,
-                properties: properties_from(f.properties, name)?,
-            })
-        })
-        .collect::<Result<_, PipelineError>>()?;
-    Ok(FeatureCollection::new(features, source.crs.clone()))
-}
-
-fn unclipped_collection(
+fn collection_from_source(
     fragments: VectorChunk,
     name: &str,
     source: &FeatureCollection,
+    clip_boundaries: &[MultiPolygon],
 ) -> Result<FeatureCollection, PipelineError> {
     let mut features_by_position = BTreeMap::new();
     for fragment in fragments.features {
         if let Entry::Vacant(entry) = features_by_position.entry(fragment.id) {
             let source_feature = &source.features[fragment.id as usize];
+            let clipped = clip_boundaries
+                .iter()
+                .try_fold(source_feature.geometry.clone(), |geometry, boundary| {
+                    clip_to_boundary(&geometry, boundary)
+                });
+            let Some(geometry) = clipped else { continue };
             entry.insert(Feature {
                 id: source_feature.id.clone(),
-                geometry: source_feature.geometry.clone(),
+                geometry,
                 properties: properties_from(fragment.properties, name)?,
             });
         }
@@ -1091,13 +1080,12 @@ path = "out.geojson"
             &touching_parts_after("roads"),
             &touching_parts
         ));
-        // a clip cuts the parts at its box and joins the ones that touch
+        let cut_parts = FeatureGeometry::MultiLineString(MultiLineString::new(vec![
+            line(&[100.0, 300.0]),
+            line(&[350.0, 300.0]),
+        ]));
         for name in ["cut", "tagged"] {
-            let FeatureGeometry::LineString(joined) = touching_parts_after(name) else {
-                panic!("the parts come back from {name} as one line");
-            };
-            assert_eq!(joined.coords().first(), Some(&Coord::new(100.0, 0.0)));
-            assert_eq!(joined.coords().last(), Some(&Coord::new(350.0, 0.0)));
+            assert!(geometry::equals(&touching_parts_after(name), &cut_parts));
         }
     }
 

@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as EPSG:4326.
 
 ### Fixed
+- 2026-12-23: `clip` on geoplumb returns the same parts as `clip` off it. It joined touching lines
+  of one feature.
+- 2026-12-23: a feature with a zero-length line part is no longer lost by a `clip` on geoplumb. A
+  source with such a line runs off geoplumb.
 - 2026-12-23: `filter`, `schema_map` and `expression` keep the source geometry of features that
   cross a tile seam. They merged touching parts and dropped collinear vertices.
 - 2026-12-23: a line with no length is no longer dropped by a step on geoplumb.
