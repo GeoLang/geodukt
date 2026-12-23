@@ -24,6 +24,7 @@ const POINT_COLLECTION: &str = r#"{"type":"FeatureCollection","features":[
 struct Volume {
     _temporary: tempfile::TempDir,
     root: PathBuf,
+    shared: PathBuf,
 }
 
 impl Volume {
@@ -35,9 +36,12 @@ impl Volume {
             std::fs::create_dir_all(&directory).unwrap();
             std::fs::write(directory.join("in.geojson"), POINT_COLLECTION).unwrap();
         }
+        let shared = temporary.path().join("natural_earth");
+        std::fs::create_dir_all(shared.join("110m")).unwrap();
         Self {
             _temporary: temporary,
             root,
+            shared,
         }
     }
 
@@ -49,7 +53,11 @@ impl Volume {
         create_router_with_store(
             auth,
             RunStore::open(None).unwrap(),
-            CallerRoots::new(std::slice::from_ref(&self.root)).unwrap(),
+            CallerRoots::new(
+                std::slice::from_ref(&self.root),
+                std::slice::from_ref(&self.shared),
+            )
+            .unwrap(),
         )
     }
 }
@@ -347,6 +355,192 @@ async fn a_shapefile_sink_sidecar_symlinked_out_of_the_callers_directory_is_not_
 }
 
 #[tokio::test]
+async fn every_caller_reads_a_shapefile_in_the_shared_source_root() {
+    let volume = Volume::new();
+    let source = volume.shared.join("110m").join("rivers.shp");
+    write_point_shapefile(&source, "from-shared-dbf");
+
+    for caller in [CALLER, OTHER_CALLER] {
+        let sink = volume.directory_of(caller).join("out.geojson");
+        let (status, body) = run_as(
+            volume.router(AuthConfig::new(Some(SECRET.into()))),
+            Some(caller),
+            &shapefile_manifest(&source, &sink),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let written = std::fs::read_to_string(&sink).unwrap();
+        assert!(written.contains("from-shared-dbf"), "{written}");
+    }
+}
+
+#[tokio::test]
+async fn a_sink_in_the_shared_source_root_is_not_written() {
+    let volume = Volume::new();
+    let own = volume.directory_of(CALLER);
+    let existing = volume.shared.join("existing.geojson");
+    std::fs::write(&existing, POINT_COLLECTION).unwrap();
+    symlink(&volume.shared, own.join("linked_directory")).unwrap();
+
+    for sink in [
+        existing.clone(),
+        volume.shared.join("planted.geojson"),
+        own.join("linked_directory").join("planted.geojson"),
+    ] {
+        let (status, body) = run_as(
+            volume.router(AuthConfig::new(Some(SECRET.into()))),
+            Some(CALLER),
+            &manifest(&own.join("in.geojson"), &sink),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{}: {body}", sink.display());
+        assert!(body.starts_with("sink 'written'"), "{body}");
+        assert!(!volume.shared.join("planted.geojson").exists());
+        assert_eq!(
+            std::fs::read_to_string(&existing).unwrap(),
+            POINT_COLLECTION
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_source_that_leaves_the_shared_source_root_is_refused() {
+    let volume = Volume::new();
+    let own = volume.directory_of(CALLER);
+    let sink = own.join("out.geojson");
+    let theirs = volume.directory_of(OTHER_CALLER);
+    let their_file = theirs.join("in.geojson");
+    let shared = &volume.shared;
+    let sibling = shared.with_file_name("natural_earth_private");
+    std::fs::create_dir(&sibling).unwrap();
+    std::fs::write(sibling.join("in.geojson"), POINT_COLLECTION).unwrap();
+    symlink(&their_file, shared.join("linked.geojson")).unwrap();
+    symlink(&theirs, shared.join("linked_directory")).unwrap();
+
+    let escapes = [
+        shared
+            .join("..")
+            .join("outputs")
+            .join(caller_directory_name(OTHER_CALLER))
+            .join("in.geojson"),
+        shared
+            .join("missing")
+            .join("..")
+            .join("..")
+            .join("natural_earth_private")
+            .join("in.geojson"),
+        shared.join("linked.geojson"),
+        shared.join("linked_directory").join("in.geojson"),
+        sibling.join("in.geojson"),
+    ];
+    for source in escapes {
+        let (status, body) = run_as(
+            volume.router(AuthConfig::new(Some(SECRET.into()))),
+            Some(CALLER),
+            &manifest(&source, &sink),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{}: {body}",
+            source.display()
+        );
+        assert!(body.starts_with("source 'points'"), "{body}");
+        assert!(!sink.exists(), "{}", source.display());
+    }
+}
+
+#[tokio::test]
+async fn a_virtual_file_system_prefix_is_refused_as_a_source() {
+    let volume = Volume::new();
+    let sink = volume.directory_of(CALLER).join("out.geojson");
+    let their_file = volume.directory_of(OTHER_CALLER).join("in.geojson");
+    let theirs = their_file.display();
+    let shared_file = volume.shared.join("in.geojson");
+    std::fs::write(&shared_file, POINT_COLLECTION).unwrap();
+    let shared = shared_file.display();
+
+    for source in [
+        format!("/vsisubfile/0_10,{theirs}"),
+        format!("/vsizip/{shared}"),
+        format!("/vsizip/{{{shared}}}/../{theirs}"),
+        "/vsicurl/http://127.0.0.1/in.geojson".to_string(),
+        format!("file:{theirs}"),
+        format!("file://{theirs}?mode=ro"),
+        format!("GPKG:{theirs}:points"),
+    ] {
+        for format in ["geojson", "geopackage"] {
+            let run_manifest = manifest(Path::new(&source), &sink).replacen(
+                r#"format = "geojson""#,
+                &format!(r#"format = "{format}""#),
+                1,
+            );
+            let (status, body) = run_as(
+                volume.router(AuthConfig::new(Some(SECRET.into()))),
+                Some(CALLER),
+                &run_manifest,
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{source}: {body}");
+            assert!(!sink.exists(), "{source}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_symlinked_sidecar_in_the_shared_source_root_is_refused() {
+    let volume = Volume::new();
+    let own = volume.directory_of(CALLER);
+    let theirs = volume.directory_of(OTHER_CALLER).join("in.shp");
+    write_point_shapefile(&theirs, "from-their-dbf");
+    let source = volume.shared.join("rivers.shp");
+    write_point_shapefile(&source, "from-shared-dbf");
+    let sidecar = source.with_extension("dbf");
+    std::fs::remove_file(&sidecar).unwrap();
+    symlink(theirs.with_extension("dbf"), &sidecar).unwrap();
+    let sink = own.join("out.geojson");
+
+    let (status, body) = run_as(
+        volume.router(AuthConfig::new(Some(SECRET.into()))),
+        Some(CALLER),
+        &shapefile_manifest(&source, &sink),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.contains("without following symlinks"), "{body}");
+    assert!(!sink.exists());
+}
+
+#[tokio::test]
+async fn a_manifest_cannot_name_a_shared_source_root() {
+    let volume = Volume::new();
+    let sink = volume.directory_of(CALLER).join("out.geojson");
+    let theirs = volume.directory_of(OTHER_CALLER);
+    let setting = format!(
+        "shared_source_roots = ['{0}']\nshared-source-root = '{0}'\n",
+        theirs.display()
+    );
+    let plain = manifest(&theirs.join("in.geojson"), &sink);
+
+    for run_manifest in [
+        format!("{setting}{plain}"),
+        plain.replacen("[project]\n", &format!("[project]\n{setting}"), 1),
+        plain.replacen("[[source]]\n", &format!("[[source]]\n{setting}"), 1),
+    ] {
+        assert!(run_manifest.contains(&setting));
+        let (status, body) = run_as(
+            volume.router(AuthConfig::new(Some(SECRET.into()))),
+            Some(CALLER),
+            &run_manifest,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(!sink.exists());
+    }
+}
+
+#[tokio::test]
 async fn a_request_without_a_verified_caller_is_refused() {
     let volume = Volume::new();
     let own = volume.directory_of(CALLER);
@@ -365,6 +559,26 @@ async fn a_request_without_a_verified_caller_is_refused() {
 #[test]
 fn a_missing_caller_root_stops_the_server_from_starting() {
     let temporary = tempfile::tempdir().unwrap();
-    let error = CallerRoots::new(&[temporary.path().join("absent")]).unwrap_err();
+    let error = CallerRoots::new(&[temporary.path().join("absent")], &[]).unwrap_err();
     assert!(error.to_string().contains("absent"), "{error}");
+}
+
+#[test]
+fn a_shared_source_root_that_is_missing_or_overlaps_a_caller_root_stops_the_server_from_starting() {
+    let volume = Volume::new();
+    let parent = volume.root.parent().unwrap();
+    let link = parent.join("linked_outputs");
+    symlink(&volume.root, &link).unwrap();
+    let refused = [
+        (parent.join("absent"), "absent"),
+        (volume.root.clone(), "overlaps"),
+        (parent.to_path_buf(), "overlaps"),
+        (volume.directory_of(CALLER), "overlaps"),
+        (link, "overlaps"),
+    ];
+
+    for (shared, reason) in refused {
+        let error = CallerRoots::new(std::slice::from_ref(&volume.root), &[shared]).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
 }

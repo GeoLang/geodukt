@@ -25,23 +25,49 @@ pub fn caller_directory_name(subject: &str) -> String {
     format!("{readable}-{}", &digest[..SUBJECT_DIGEST_LENGTH])
 }
 
+fn canonicalize_roots(kind: &str, roots: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
+    roots
+        .iter()
+        .map(|root| {
+            root.canonicalize().map_err(|error| {
+                std::io::Error::new(
+                    error.kind(),
+                    format!("{kind} '{}': {error}", root.display()),
+                )
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Default)]
-pub struct CallerRoots(Vec<PathBuf>);
+pub struct CallerRoots {
+    caller_roots: Vec<PathBuf>,
+    shared_source_roots: Vec<PathBuf>,
+}
 
 impl CallerRoots {
-    pub fn new(roots: &[PathBuf]) -> std::io::Result<Self> {
-        roots
-            .iter()
-            .map(|root| {
-                root.canonicalize().map_err(|error| {
-                    std::io::Error::new(
-                        error.kind(),
-                        format!("caller root '{}': {error}", root.display()),
-                    )
-                })
-            })
-            .collect::<std::io::Result<_>>()
-            .map(Self)
+    pub fn new(caller_roots: &[PathBuf], shared_source_roots: &[PathBuf]) -> std::io::Result<Self> {
+        let caller_roots = canonicalize_roots("caller root", caller_roots)?;
+        let shared_source_roots = canonicalize_roots("shared source root", shared_source_roots)?;
+        for shared in &shared_source_roots {
+            if let Some(caller_root) = caller_roots
+                .iter()
+                .find(|root| root.starts_with(shared) || shared.starts_with(root))
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "shared source root '{}' overlaps caller root '{}'",
+                        shared.display(),
+                        caller_root.display()
+                    ),
+                ));
+            }
+        }
+        Ok(Self {
+            caller_roots,
+            shared_source_roots,
+        })
     }
 
     pub fn confine(
@@ -49,7 +75,7 @@ impl CallerRoots {
         manifest: &mut Manifest,
         subject: Option<&str>,
     ) -> Result<(), (StatusCode, String)> {
-        if self.0.is_empty() {
+        if self.caller_roots.is_empty() {
             return Ok(());
         }
         let Some(subject) = subject else {
@@ -59,24 +85,29 @@ impl CallerRoots {
             ));
         };
         let directory_name = caller_directory_name(subject);
-        let caller_directories: Vec<PathBuf> = self
-            .0
+        let sink_directories: Vec<PathBuf> = self
+            .caller_roots
             .iter()
             .map(|root| root.join(&directory_name))
             .collect();
+        let source_directories = [&sink_directories[..], &self.shared_source_roots].concat();
 
-        let sources = manifest
-            .source
-            .iter_mut()
-            .map(|source| ("source", &source.name, &mut source.path));
+        let sources = manifest.source.iter_mut().map(|source| {
+            (
+                "source",
+                &source.name,
+                &mut source.path,
+                &source_directories,
+            )
+        });
         let sinks = manifest
             .sink
             .iter_mut()
-            .map(|sink| ("sink", &sink.name, &mut sink.path));
-        for (kind, name, path) in sources.chain(sinks) {
+            .map(|sink| ("sink", &sink.name, &mut sink.path, &sink_directories));
+        for (kind, name, path, allowed_directories) in sources.chain(sinks) {
             let confined = resolve(Path::new(path.as_str()))
                 .filter(|resolved| {
-                    caller_directories
+                    allowed_directories
                         .iter()
                         .any(|directory| resolved.starts_with(directory))
                 })

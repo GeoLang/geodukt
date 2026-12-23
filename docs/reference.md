@@ -372,6 +372,17 @@ written. A sink that does not exist yet is checked through its nearest existing
 parent. A request with no verified caller is refused with 401, so the flag needs
 `PLATFORM_JWT_SECRET` set. Every root must exist when the server starts.
 
+```bash
+geodukt serve --bind 0.0.0.0:8100 --caller-root outputs --shared-source-root natural_earth
+```
+
+`--shared-source-root <DIR>` is repeatable and needs `--caller-root`. A source
+`path`, from any verified caller, may also resolve inside `<DIR>`. A sink there
+is refused with 403, and so is a source that leaves `<DIR>` through `..` or a
+symlink. Every file under `<DIR>` is readable by every caller. The server
+does not start if `<DIR>` is missing, or if it contains or is inside a caller
+root. A manifest has no setting for it.
+
 A shapefile source reads its `.shx`, `.dbf`, `.prj` and `.cpg` from beside the
 resolved `.shp`, and a shapefile sink writes its `.shx`, `.dbf` and `.prj`
 there. A symlink at any of them fails the run with 422, and this also applies

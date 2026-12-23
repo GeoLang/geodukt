@@ -285,12 +285,16 @@ async fn get_run(
 }
 
 /// Start the server on the given address.
-pub async fn serve(bind: &str, caller_roots: &[std::path::PathBuf]) -> std::io::Result<()> {
+pub async fn serve(
+    bind: &str,
+    caller_roots: &[std::path::PathBuf],
+    shared_source_roots: &[std::path::PathBuf],
+) -> std::io::Result<()> {
     let runs = RunStore::from_env().map_err(std::io::Error::other)?;
     let router = create_router_with_store(
         AuthConfig::from_env()?,
         runs,
-        CallerRoots::new(caller_roots)?,
+        CallerRoots::new(caller_roots, shared_source_roots)?,
     );
     let listener = tokio::net::TcpListener::bind(bind).await?;
     axum::serve(listener, router.into_make_service())

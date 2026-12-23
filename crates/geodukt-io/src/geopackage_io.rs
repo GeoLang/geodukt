@@ -8,8 +8,8 @@ use geodukt_core::geometry::FeatureGeometry;
 use geodukt_core::pipeline::PipelineError;
 use geodukt_core::routing::to_json;
 use geoplumb::{Crs, VectorFeature};
-use rusqlite::Connection;
 use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags};
 
 /// Parse GeoPackage binary geometry (GP header + WKB), or raw WKB without the
 /// `GP` magic.
@@ -26,10 +26,13 @@ pub fn read_geopackage(
     path: &Path,
     table: Option<&str>,
 ) -> Result<FeatureCollection, PipelineError> {
-    let conn = Connection::open(path).map_err(|e| PipelineError::Source {
-        name: "geopackage".into(),
-        message: format!("failed to open: {e}"),
-    })?;
+    let conn =
+        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| {
+            PipelineError::Source {
+                name: "geopackage".into(),
+                message: format!("failed to open: {e}"),
+            }
+        })?;
 
     // Find the first feature table if none specified
     let table_name = if let Some(t) = table {

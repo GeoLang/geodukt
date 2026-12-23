@@ -702,3 +702,13 @@ fn test_geopackage_write_refuses_an_id_property_that_is_not_the_text_id() {
         HashMap::from([("id".to_string(), Value::String("a7".into()))])
     );
 }
+
+#[test]
+fn test_geopackage_read_does_not_create_a_missing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent.gpkg");
+
+    let error = read_geopackage(&path, None).unwrap_err().to_string();
+    assert!(error.contains("failed to open"), "{error}");
+    assert!(!path.exists());
+}

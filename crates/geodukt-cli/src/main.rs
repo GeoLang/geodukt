@@ -47,6 +47,13 @@ enum Command {
             help = "Confine each caller's manifest paths to DIR/<caller directory>, repeatable"
         )]
         caller_roots: Vec<PathBuf>,
+        #[arg(
+            long = "shared-source-root",
+            value_name = "DIR",
+            requires = "caller_roots",
+            help = "Let every caller's sources, never sinks, read under DIR, repeatable"
+        )]
+        shared_source_roots: Vec<PathBuf>,
     },
     /// Generate documentation from manifest
     Docs {
@@ -78,7 +85,11 @@ async fn main() {
         Command::Validate { manifest } => cmd_validate(&manifest),
         Command::Graph { manifest } => cmd_graph(&manifest),
         Command::Init { name } => cmd_init(&name),
-        Command::Serve { bind, caller_roots } => cmd_serve(&bind, &caller_roots).await,
+        Command::Serve {
+            bind,
+            caller_roots,
+            shared_source_roots,
+        } => cmd_serve(&bind, &caller_roots, &shared_source_roots).await,
         Command::Docs {
             manifest,
             format,
@@ -212,9 +223,9 @@ path = "output/result.geojson"
     println!("Initialized new geodukt project in {name}/");
 }
 
-async fn cmd_serve(bind: &str, caller_roots: &[PathBuf]) {
+async fn cmd_serve(bind: &str, caller_roots: &[PathBuf], shared_source_roots: &[PathBuf]) {
     println!("Starting geodukt server on {bind}");
-    geodukt_server::serve(bind, caller_roots)
+    geodukt_server::serve(bind, caller_roots, shared_source_roots)
         .await
         .unwrap_or_else(|e| {
             eprintln!("Server error: {e}");
