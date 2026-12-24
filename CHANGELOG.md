@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Changed
 - 2026-12-23: a run that cannot write `incremental.json` or `lineage.json` completes with a CLI
   warning and `state_errors` in the run record. The errors were discarded.
