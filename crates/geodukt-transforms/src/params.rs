@@ -43,6 +43,35 @@ pub fn table<'a>(
         .ok_or_else(|| wrong_type(op, name, "a table", value))
 }
 
+pub fn optional_float(params: &Params, op: &str, name: &str) -> Result<Option<f64>, PipelineError> {
+    params
+        .contains_key(name)
+        .then(|| float(params, op, name))
+        .transpose()
+}
+
+pub fn optional_strings(
+    params: &Params,
+    op: &str,
+    name: &str,
+) -> Result<Vec<String>, PipelineError> {
+    let Some(value) = params.get(name) else {
+        return Ok(Vec::new());
+    };
+    let expected = "a list of column names";
+    value
+        .as_array()
+        .ok_or_else(|| wrong_type(op, name, expected, value))?
+        .iter()
+        .map(|column| {
+            column
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| wrong_type(op, name, expected, column))
+        })
+        .collect()
+}
+
 /// A required parameter of any type.
 pub fn require<'a>(
     params: &'a Params,

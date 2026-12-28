@@ -5,7 +5,7 @@
 [![CI](https://github.com/GeoLang/geodukt/actions/workflows/ci.yml/badge.svg)](https://github.com/GeoLang/geodukt/actions)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](../LICENSE)
 
-A declarative geospatial ETL pipeline: ten spatial transforms over GeoJSON, GeoPackage, Shapefile and CSV, defined in one TOML manifest.
+A declarative geospatial ETL pipeline: eleven transforms over GeoJSON, GeoPackage, Shapefile and CSV, defined in one TOML manifest.
 
 Geodukt resolves the dependencies between sources, transforms and sinks, runs the graph wave by wave, and writes each sink in the format it names.
 
@@ -13,7 +13,7 @@ Geodukt resolves the dependencies between sources, transforms and sinks, runs th
 
 - **TOML manifests** that list sources, transforms and sinks. The order comes from the inputs each node names.
 - **DAG execution** in waves of independent nodes. The sources and the local transforms and sinks inside one wave run concurrently under rayon.
-- **Transforms**: reproject, clip, buffer, simplify, centroid, dissolve, filter, expression, schema_map, spatial_join. The set is fixed, a manifest cannot name anything else.
+- **Transforms**: reproject, clip, buffer, simplify, centroid, dissolve, filter, expression, schema_map, spatial_join, check. The set is fixed, a manifest cannot name anything else.
 - **Formats**: sources and sinks read and write GeoJSON, GeoPackage, Shapefile and CSV.
 - **No PROJ, GEOS or GDAL**: geometry comes from [topoi](https://github.com/GeoLang/topoi) and coordinate transforms from [projicio](https://github.com/GeoLang/projicio). The build still needs a C toolchain, because `geodukt-io` and `geodukt-server` use rusqlite with `bundled`, which compiles SQLite.
 - **Project flags** on `[project]`, all off by default:
@@ -229,7 +229,25 @@ parameter 'distance' (Buffer distance in meters, negative to shrink a polygon)
 Required: `buffer.distance`, `simplify.epsilon`, `reproject.to_crs`,
 `filter.field`, `filter.equals`, `expression.expressions`, `spatial_join.join`,
 and all four edges of `clip`. `schema_map` instead carries `requires_any`: it
-needs at least one of `rename`, `drop` and `add`.
+needs at least one of `rename`, `drop` and `add`, and `check` at least one of
+`not_empty`, `unique` and `min_area`.
+
+`check` passes a layer through unchanged when every row keeps the rules, and
+otherwise fails the run, so no sink behind it is written. The message lists the
+rows of each broken rule, counted from 1:
+
+```toml
+[[transform]]
+name = "checked"
+input = "parcels_utm"
+operation = "check"
+not_empty = ["apn"]
+unique = ["apn"]
+min_area = 50.0
+```
+
+A cell with no value, null or only spaces is empty. `unique` leaves empty cells
+out. `min_area` is in square units of the CRS and fails in a CRS in degrees.
 
 `spatial_join` copies properties from the features of a second step, named by
 `join`. The DAG treats that step as a second parent, so both inputs run before

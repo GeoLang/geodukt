@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::buffer::BufferTransform;
 use crate::centroid::CentroidTransform;
+use crate::check::{CheckTransform, check_rules};
 use crate::clip::ClipTransform;
 use crate::dissolve::DissolveTransform;
 use crate::expression::{ExpressionTransform, computed_columns};
@@ -156,6 +157,40 @@ const CENTROID: OperationSpec = OperationSpec {
     requires_any: None,
     unavailable: None,
     build: || Box::new(CentroidTransform),
+};
+
+const CHECK: OperationSpec = OperationSpec {
+    name: "check",
+    description: "Pass a layer through unchanged, or stop the run and list the rows that break a rule",
+    parameters: &[
+        ParamSpec {
+            name: "not_empty",
+            param_type: "array",
+            required: false,
+            default: None,
+            description: "Columns that need a value in every row, for example [\"apn\"]",
+        },
+        ParamSpec {
+            name: "unique",
+            param_type: "array",
+            required: false,
+            default: None,
+            description: "Columns where no value may be there twice. Empty cells are not compared",
+        },
+        ParamSpec {
+            name: "min_area",
+            param_type: "float",
+            required: false,
+            default: None,
+            description: "Smallest area of a polygon in square units of the CRS. Fails in a CRS in degrees, so put a reproject to UTM before it",
+        },
+    ],
+    requires_any: Some(RequiresAny {
+        parameters: &["not_empty", "unique", "min_area"],
+        purpose: "a check without a rule finds nothing",
+    }),
+    unavailable: None,
+    build: || Box::new(CheckTransform),
 };
 
 // the bounding box is the only clip boundary a manifest can express, so all four
@@ -355,6 +390,7 @@ pub fn operations() -> Vec<OperationSpec> {
     let mut ops = vec![
         BUFFER,
         CENTROID,
+        CHECK,
         CLIP,
         DISSOLVE,
         EXPRESSION,
@@ -383,8 +419,8 @@ pub fn describe_parameter(op: &str, name: &str) -> String {
 }
 
 /// Reject a transform that leaves out a parameter its operation cannot run
-/// without, or gives an `expression` or a `join_type` the operation does not
-/// read, giving back the message a caller reports. An operation the table
+/// without, or gives an `expression`, a `join_type` or a `check` rule the
+/// operation does not read, giving back the message a caller reports. An operation the table
 /// does not know is somebody else's rejection.
 pub fn check_parameters(manifest: &Manifest) -> Result<(), String> {
     for transform in &manifest.transform {
@@ -399,6 +435,7 @@ pub fn check_parameters(manifest: &Manifest) -> Result<(), String> {
         }
         let parameters_read = match transform.operation.as_str() {
             "expression" => computed_columns(&transform.params).map(|_| ()),
+            "check" => check_rules(&transform.params).map(|_| ()),
             "spatial_join" => join_type(&transform.params).map(|_| ()),
             _ => Ok(()),
         };
@@ -425,6 +462,7 @@ mod tests {
         for name in [
             "buffer",
             "centroid",
+            "check",
             "clip",
             "dissolve",
             "expression",

@@ -10,9 +10,9 @@ use crate::geometry::FeatureGeometry;
 pub enum QualityRule {
     /// All geometries must be valid (non-zero area for polygons, non-empty for lines).
     GeometryValid,
-    /// A property must not be null.
-    NotNull(String),
-    /// A property must be unique across all features.
+    /// A property must be there and not be null or blank.
+    NotEmpty(String),
+    /// A property must be unique across the features that have it.
     Unique(String),
     /// Feature count must be at least N.
     MinCount(usize),
@@ -62,51 +62,51 @@ fn apply_rule(fc: &FeatureCollection, rule: &QualityRule) -> QualityResult {
                 failing_indices: failing,
             }
         }
-        QualityRule::NotNull(field) => {
+        QualityRule::NotEmpty(field) => {
             let mut failing = Vec::new();
             for (i, f) in fc.features.iter().enumerate() {
-                match f.properties.get(field) {
-                    None | Some(Value::Null) => failing.push(i),
-                    _ => {}
+                if is_empty(f.properties.get(field)) {
+                    failing.push(i);
                 }
             }
             QualityResult {
-                rule: format!("not_null({field})"),
+                rule: format!("not_empty({field})"),
                 passed: failing.is_empty(),
                 message: if failing.is_empty() {
-                    format!("All features have non-null '{field}'")
+                    format!("All features have a value in '{field}'")
                 } else {
-                    format!("{} features have null '{field}'", failing.len())
+                    format!("{} features have no value in '{field}'", failing.len())
                 },
                 failing_indices: failing,
             }
         }
         QualityRule::Unique(field) => {
-            let mut seen: HashMap<String, usize> = HashMap::new();
-            let mut failing = Vec::new();
+            let mut rows_by_value: HashMap<String, Vec<usize>> = HashMap::new();
             for (i, f) in fc.features.iter().enumerate() {
-                let key = match f.properties.get(field) {
-                    Some(Value::String(s)) => s.clone(),
-                    Some(Value::Integer(n)) => n.to_string(),
-                    Some(v) => format!("{v:?}"),
-                    None => "__null__".into(),
+                let value = f.properties.get(field);
+                let Some(value) = value.filter(|value| !is_empty(Some(value))) else {
+                    continue;
                 };
-                if let Some(&prev) = seen.get(&key) {
-                    failing.push(i);
-                    if !failing.contains(&prev) {
-                        failing.push(prev);
-                    }
-                } else {
-                    seen.insert(key, i);
-                }
+                let key = match value {
+                    Value::String(s) => s.clone(),
+                    Value::Integer(n) => n.to_string(),
+                    v => format!("{v:?}"),
+                };
+                rows_by_value.entry(key).or_default().push(i);
             }
+            let mut failing: Vec<usize> = rows_by_value
+                .into_values()
+                .filter(|rows| rows.len() > 1)
+                .flatten()
+                .collect();
+            failing.sort_unstable();
             QualityResult {
                 rule: format!("unique({field})"),
                 passed: failing.is_empty(),
                 message: if failing.is_empty() {
                     format!("All '{field}' values are unique")
                 } else {
-                    format!("{} duplicate '{field}' values", failing.len())
+                    format!("{} features share a value in '{field}'", failing.len())
                 },
                 failing_indices: failing,
             }
@@ -160,7 +160,7 @@ fn apply_rule(fc: &FeatureCollection, rule: &QualityRule) -> QualityResult {
                 message: if failing.is_empty() {
                     "All polygon areas above threshold".into()
                 } else {
-                    format!("{} polygons below min area", failing.len())
+                    format!("{} features have an area below {threshold}", failing.len())
                 },
                 failing_indices: failing,
             }
@@ -189,6 +189,14 @@ fn apply_rule(fc: &FeatureCollection, rule: &QualityRule) -> QualityResult {
             message: description.clone(),
             failing_indices: vec![],
         },
+    }
+}
+
+fn is_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::String(text)) => text.trim().is_empty(),
+        Some(_) => false,
     }
 }
 
@@ -245,7 +253,7 @@ mod tests {
         let fc = FeatureCollection::new(features, None);
 
         let rules = vec![
-            QualityRule::NotNull("id".into()),
+            QualityRule::NotEmpty("id".into()),
             QualityRule::MinCount(1),
             QualityRule::MaxCount(10),
             QualityRule::Unique("id".into()),

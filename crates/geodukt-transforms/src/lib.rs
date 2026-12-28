@@ -4,6 +4,7 @@
 
 pub mod buffer;
 pub mod centroid;
+pub mod check;
 pub mod clip;
 pub mod dissolve;
 pub mod expression;

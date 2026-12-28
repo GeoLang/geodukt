@@ -1002,3 +1002,58 @@ async fn test_unparseable_manifest_records_no_run() {
         .unwrap();
     assert_eq!(&bytes[..], b"[]");
 }
+
+#[tokio::test]
+async fn test_a_failed_check_lists_its_rows_and_writes_no_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("wells.geojson");
+    let output = dir.path().join("out.geojson");
+    let well = |name: &str| {
+        serde_json::json!({"type": "Feature", "properties": {"name": name},
+            "geometry": {"type": "Point", "coordinates": [1.0, 2.0]}})
+    };
+    let run = |names: [&str; 3]| {
+        let wells = serde_json::json!({"type": "FeatureCollection", "features": names.map(well)});
+        std::fs::write(&input, wells.to_string()).unwrap();
+        let manifest = format!(
+            r#"
+[project]
+name = "checked wells"
+
+[[source]]
+name = "wells"
+format = "geojson"
+path = "{}"
+
+[[transform]]
+name = "checked"
+input = "wells"
+operation = "check"
+not_empty = ["name"]
+unique = ["name"]
+
+[[sink]]
+name = "out"
+input = "checked"
+format = "geojson"
+path = "{}"
+"#,
+            input.display(),
+            output.display()
+        );
+        post("/run", serde_json::json!({"manifest": manifest}))
+    };
+
+    let (_, record) = run(["a", "", "a"]).await;
+    let record = record.to_string();
+    assert!(record.contains("no value in 'name': rows 2"), "{record}");
+    assert!(
+        record.contains("share a value in 'name': rows 1, 3"),
+        "{record}"
+    );
+    assert!(!output.exists());
+
+    let (status, record) = run(["a", "b", "c"]).await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert!(output.exists());
+}
