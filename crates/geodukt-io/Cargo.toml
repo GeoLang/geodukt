@@ -19,5 +19,5 @@ projicio-core = "0.10.0"
 libc = "0.2"
 
 [dev-dependencies]
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile = "3"
