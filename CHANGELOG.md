@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- 2026-12-28: the operation `check` passes a layer through unchanged, or stops the run and lists
+  the rows that break a rule: `not_empty`, `unique` and `min_area`.
+
+### Changed
+- 2026-12-28: `QualityRule::NotNull` is `NotEmpty` and counts blank text as empty. `Unique` leaves
+  empty cells out.
+
 ## [0.5.0] - 2026-12-24
 
 ### Changed
