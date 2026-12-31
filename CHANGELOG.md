@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 - 2026-12-28: the operation `check` passes a layer through unchanged, or stops the run and lists
   the rows that break a rule: `not_empty`, `unique` and `min_area`.
